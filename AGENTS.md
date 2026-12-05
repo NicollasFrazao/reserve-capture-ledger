@@ -37,14 +37,14 @@ Two more readings, each with the moment it applies:
 | [Security](/.context/docs/security.md) | Threat model, what is out of scope, how to report a vulnerability |
 | [Tooling](/.context/docs/tooling.md) | Every npm script, hook and CI job, and what each one catches |
 | [Technical debt](/.context/docs/tech-debt.md) | Known gaps, with the reason they are still open |
-| [Decision records](/.context/docs/adr/README.md) | Why the row lock, why idempotency in the same transaction, why numbers |
+| [Decision records](/.context/docs/adr/README.md) | Why the row lock, why idempotency in the same transaction, why numbers; the template for a new record |
 
 ## Agents and skills
 
 Playbooks tailored to this repository, for agents that support them:
 
 - [`agents/code-reviewer.md`](/.context/agents/code-reviewer.md), [`agents/database-specialist.md`](/.context/agents/database-specialist.md), [`agents/test-writer.md`](/.context/agents/test-writer.md)
-- [`skills/code-review`](/.context/skills/code-review/SKILL.md), [`skills/commit-message`](/.context/skills/commit-message/SKILL.md), [`skills/test-generation`](/.context/skills/test-generation/SKILL.md)
+- [`skills/code-review`](/.context/skills/code-review/SKILL.md), [`skills/commit-message`](/.context/skills/commit-message/SKILL.md), [`skills/test-generation`](/.context/skills/test-generation/SKILL.md), [`skills/context-refresh`](/.context/skills/context-refresh/SKILL.md)
 
 ## Repository map
 

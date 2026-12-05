@@ -57,8 +57,38 @@ excluded: it only wires tested parts together).
 | `invariants.test.ts` | a seeded random workload of every operation; SQL that tries to break each database guard |
 | `migrate.test.ts` | the schema built on an empty database; idempotent and concurrent migration runs |
 
-## Writing a new test
+## Conventions
 
-Arrange, act, assert, separated by blank lines. Assert on responses and on database state, not on
-internals. A test that needs a new kind of fault decorates the runner with `interceptTransactions`
-rather than mocking `pg`. Literal amounts are fine in tests (`no-magic-numbers` is off there).
+- **Files mirror the code.** A unit test sits in `test/unit/` named after the module it covers:
+  `src/domain/money.ts` → `test/unit/money.test.ts`, `src/application/idempotency.ts` →
+  `test/unit/idempotency.test.ts`, `src/infrastructure/config.ts` → `test/unit/config.test.ts`.
+  Integration tests are named after the behaviour they prove (`lifecycle`, `idempotency`,
+  `concurrency`, `expiry`, `invariants`, `migrate`), because they cross every layer. Tests of the
+  tooling sit next to it: `eslint-rules/*.test.mjs`, `scripts/*.test.mjs`.
+- **Arrange, act, assert**, separated by blank lines, one behaviour per `it`. The test name states
+  the behaviour (`'a capture after expiry is refused even if the sweep has not run yet'`), not the
+  method called.
+- **Assert on what a client sees**: the response through `post()` / `app.inject`, the account
+  through `GET /accounts/{id}`, and database state through `countRows` or SQL. Never on private
+  fields or on the order of internal calls.
+- **Fakes over mocks.** No `vi.mock` and no mocks of `pg`. Time is the `FakeClock` of
+  `test/integration/helpers.ts`, behind the `Clock` port (`src/application/clock.ts`); a fault or a
+  delay is a decorator on the transaction runner (`interceptTransactions`, `slowAccountLocks`),
+  passed to `createTestContext`. A new kind of fault is a new decorator, not a mock.
+- **Builders for test data.** Integration tests create their data with `fundedAccount`,
+  `newAccountId` and `newKey`, so every test owns fresh rows and keys. Unit tests build domain
+  objects with a small local builder that takes only the fields the test varies
+  (`newReservation(amount, ttlSeconds)` in `reservation.test.ts`), and fixed instants
+  (`t0`, `at(seconds)`) instead of `new Date()`.
+- **An injected clock, never the real one.** Code under test reads time from `Clock`; the test moves
+  it with `clock.advanceSeconds`. Nothing sleeps waiting for an expiry or a TTL.
+- **Limits that keep the suite deterministic**:
+  - integration files run one after another (`fileParallelism: false`), because the sweep is global;
+  - races are forced with `slowAccountLocks(50)`, not left to timing;
+  - randomized workloads use the seeded PRNG of `invariants.test.ts` (mulberry32, fixed seed), so a
+    failure replays exactly; never `Math.random()` in a test;
+  - `testTimeout` is 20 s for integration: a test that needs more is waiting on something it should
+    have forced;
+  - every test ends with `expectLedgerConsistent(pool)`.
+- Literal amounts are fine in tests (`no-magic-numbers` is off there); they are the readable form
+  of a test case.

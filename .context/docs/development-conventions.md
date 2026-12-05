@@ -135,6 +135,74 @@ commit messages, PR and issue text.
 - Link the issue with an English closing keyword (`Closes #12`, `Fixes #12`); anything else does not
   link, silently.
 
+## Issues, pull requests and the board
+
+- **Work starts from an issue.** A change without one gets an issue first, opened from a template
+  (`bug_report.yml` or `feature_request.yml`; blank issues are disabled). The issue says what is
+  wrong or missing and how to tell it is done; for anything touching money, what a retry and a
+  concurrent request must do.
+- **One issue, one branch, one pull request.** The branch is named after the concern
+  (`fix/late-capture`), or `agent/issue-N` when the delivery agent works the issue. The pull request
+  fills in `.github/pull_request_template.md` and links its issue with `Closes #N`.
+- **The board follows GitHub, not the other way round.** The `board` job of
+  `.github/workflows/pipeline.yml` (the shared board sync of `NicollasFrazao/.github`, on when the
+  repository variable `BOARD_SYNC_ENABLED` is `true`) moves the card when an issue or pull request is
+  opened, reopened, labeled or marked ready for review. Do not move cards by hand to report
+  progress: open the pull request, and the board follows.
+- A pull request is merged only with every required check green and the review conversations
+  resolved. A deferred finding becomes an issue, and a row in [tech-debt.md](tech-debt.md) if it is
+  a known gap that stays open.
+
+## Working in parallel
+
+- Each concurrent task gets its **own branch and its own working tree** (`git worktree add`), so
+  two tasks never share uncommitted files. Never stash to switch tasks: the stash stack is shared by
+  every worktree of the repository.
+- Two pull requests open at the same time must not touch the same files when that can be avoided.
+  A new migration takes the next free `NNN`; if another open pull request already took it, the one
+  merged second renumbers before merging.
+- The integration suite drops and recreates `<database>_test` on every run, so **two integration
+  runs against the same `DATABASE_URL` at the same time break each other**. Run them one after the
+  other, or point each worktree at its own database.
+- Rebase on `master` before asking for review, and run the gate again after the rebase.
+
+## Delegating to agents
+
+- An issue gets to the delivery agent by the `agent` label: the `agent` job of
+  `.github/workflows/pipeline.yml` (on when `AGENT_ENABLED` is `true`) works it on `agent/issue-N`,
+  runs the gate and opens the pull request. The issue is the whole brief: what to change, the
+  acceptance criteria, and what is out of scope. An agent that cannot proceed without a decision
+  stops and says what is missing instead of guessing.
+- An agent follows this file like anyone else; the index it starts from is `.context/docs/README.md`
+  (copied to `AGENTS.md`, `.claude/CLAUDE.md` and `.github/copilot-instructions.md`). Playbooks for
+  the roles of this repository are in `.context/agents/`, procedures in `.context/skills/`.
+- A subagent receives a self-contained task: the files involved, the rules that apply (link this
+  file and [architecture.md](architecture.md) rather than paraphrasing them) and how its result is
+  checked. Its output is reviewed like any other change before it is committed.
+- An agent never pushes to `master`, never changes `.github/workflows/`, never touches `.env` files
+  or keys, and never silences a lint rule to get the gate green.
+
+## Documentation moves with the code
+
+A change updates its documentation in the same pull request. Which document each kind of change
+updates:
+
+| Change | Update |
+| --- | --- |
+| New or changed endpoint, request or response shape | `README.md` (API section); [data-flow.md](data-flow.md) if the path through the layers changes |
+| New `LedgerError` code | `STATUS_BY_CODE` in `src/http/app.ts` and the README's error table |
+| New operation on `LedgerService` | [data-flow.md](data-flow.md); [architecture.md](architecture.md) if it takes locks |
+| New migration, constraint or trigger | [architecture.md](architecture.md) ("Invariants"); a raw-SQL test in `invariants.test.ts` |
+| Change to locks, lock order or the idempotency flow | [architecture.md](architecture.md) ("Concurrency"); a decision record if it reverses one |
+| A decision that would be expensive to reverse | A new record in [adr/](adr/README.md), from [the template](adr/TEMPLATE.md) |
+| New domain term or abbreviation | [glossary.md](glossary.md) |
+| New npm script, hook, lint rule or CI job | [tooling.md](tooling.md); the gate above if it is a required check |
+| New test helper or test layer | [testing-strategy.md](testing-strategy.md) |
+| New configuration variable | [development-workflow.md](development-workflow.md) ("Setup") and `loadConfig` |
+| A known gap left open on purpose | [tech-debt.md](tech-debt.md), with its issue number |
+| Security-relevant behaviour | [security.md](security.md) |
+| A new guide, agent playbook or skill | Its line in the index (`.context/docs/README.md`) and its folder's `README.md`, then `npm run export:context` |
+
 ## Context base
 
 `.context/docs/` is the source. `AGENTS.md`, `.claude/CLAUDE.md` and
@@ -142,3 +210,16 @@ commit messages, PR and issue text.
 `npm run export:context`; edit the source and re-export. Never generate the surfaces with the
 dotcontext `exportDocs`, `exportContext` or `reverseSync` tools: they write targets this repository
 does not control and re-import generated files as sources.
+
+- A **new file under `.context/`** (a guide, an agent playbook, a skill) gets its first version from
+  the dotcontext MCP (`context` `init`/`fillSingle`, `skill` `scaffold`, `agent` tools), so its
+  front matter matches the others; then it is rewritten for this repository and linked from the
+  index. Nothing generic stays: a section that does not apply is removed, not left as a placeholder.
+- **Decision records live in `.context/docs/adr/`**, one file per decision, numbered `NNNN-title.md`
+  and started from [adr/TEMPLATE.md](adr/TEMPLATE.md). Add its row to [adr/README.md](adr/README.md).
+- **dotcontext's local state is not versioned.** Only `.context/docs/`, `.context/agents/` and
+  `.context/skills/` are; the harness config, caches, sessions, plans and archives
+  (`.context/config.json`, `.context/config/`, `.context/plans/`, `.context/cache/`,
+  `.context/runtime/`, `.context/**/archive/`) are ignored by the dotcontext block of `.gitignore`.
+- When the code and the context base disagree, refresh the context base with the
+  [context-refresh](../skills/context-refresh/SKILL.md) skill.

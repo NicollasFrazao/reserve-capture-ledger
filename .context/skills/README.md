@@ -7,3 +7,4 @@ Procedures tailored to this repository, activated when a task matches.
 | [code-review](./code-review/SKILL.md) | Reviewing a change before merge |
 | [commit-message](./commit-message/SKILL.md) | Writing a commit message that passes commitlint and sets the right version bump |
 | [test-generation](./test-generation/SKILL.md) | Adding tests for a new operation or a bug fix |
+| [context-refresh](./context-refresh/SKILL.md) | Bringing the context base back in line with the code, and re-exporting the agent surfaces |

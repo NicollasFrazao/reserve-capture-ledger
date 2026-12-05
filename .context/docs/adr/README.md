@@ -3,6 +3,8 @@
 One file per decision that shaped the code and would be expensive to reverse. Each says what was
 decided, what else was considered, and what it costs. A superseded record stays, marked as such.
 
+A new record copies [TEMPLATE.md](TEMPLATE.md), takes the next number, and adds its row below.
+
 | # | Decision | Status |
 | --- | --- | --- |
 | [0001](0001-row-lock-for-balance-changes.md) | Serialize balance changes with a row lock on the account | Accepted |

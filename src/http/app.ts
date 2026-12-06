@@ -1,4 +1,10 @@
-import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import Fastify, {
+  type FastifyError,
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+  type HTTPMethods,
+} from 'fastify';
 import type { z } from 'zod';
 import type { Execution } from '../application/idempotency.js';
 import type { LedgerService } from '../application/ledger-service.js';
@@ -567,6 +573,79 @@ function routeOperational(
   );
 }
 
+/**
+ * The methods a concrete path is served with, sorted; empty when no route matches the path.
+ *
+ * @param app - The instance whose router is asked.
+ * @param methods - Every method a route was registered with, so a new route needs no list kept by hand.
+ * @param path - The request path, without its query string.
+ */
+function allowedMethods(
+  app: FastifyInstance,
+  methods: ReadonlySet<HTTPMethods>,
+  path: string,
+): HTTPMethods[] {
+  // Fastify types the result of findRoute as never null, but it is null when no route matches.
+  return [...methods]
+    .filter((method) => app.findRoute({
+      method,
+      url: path,
+    }) as unknown !== null)
+    .sort((
+      left,
+      right,
+    ) => left.localeCompare(right));
+}
+
+/**
+ * Answers a request no route serves: a 405 with `Allow` for a known path, a 404 otherwise.
+ *
+ * @remarks
+ * Fastify sends both cases to the not-found handler; the router, asked with
+ * every registered method, tells a known path from an unknown one.
+ */
+function sendUnrouted(
+  app: FastifyInstance,
+  methods: ReadonlySet<HTTPMethods>,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): FastifyReply {
+  const path = request.url.split('?')[0] ?? '';
+
+  const allowed = allowedMethods(
+    app,
+    methods,
+    path,
+  );
+
+  if (allowed.length === 0) {
+    return sendProblem(
+      request,
+      reply,
+      problemBody(
+        'route_not_found',
+        `no route matches ${request.method} ${path}`,
+      ),
+    );
+  }
+
+  const allow = allowed.join(', ');
+
+  void reply.header(
+    'Allow',
+    allow,
+  );
+
+  return sendProblem(
+    request,
+    reply,
+    problemBody(
+      'method_not_allowed',
+      `${request.method} is not supported on ${path}; it supports ${allow}`,
+    ),
+  );
+}
+
 /** Options of {@link buildApp}. */
 export interface AppOptions {
   /** Turns on Fastify's request log. */
@@ -581,7 +660,8 @@ export interface AppOptions {
  * snake_case JSON, problem details (`application/problem+json`) for every
  * error, `X-Request-Id` on every response. Every write requires an
  * `Idempotency-Key` header, and a response replayed from a stored outcome
- * carries `Idempotent-Replayed: true`. The contract is served at
+ * carries `Idempotent-Replayed: true`. A known path called with a method it
+ * does not support is a 405 with `Allow`. The contract is served at
  * `/v1/openapi.json`.
  *
  * @param service - The use cases the routes call.
@@ -642,6 +722,17 @@ export function buildApp(
     },
   );
 
+  const methods = new Set<HTTPMethods>();
+
+  app.addHook(
+    'onRoute',
+    (route) => {
+      for (const method of [route.method].flat()) {
+        methods.add(method);
+      }
+    },
+  );
+
   routeAccounts(
     app,
     service,
@@ -660,13 +751,11 @@ export function buildApp(
   app.setNotFoundHandler((
     request,
     reply,
-  ) => sendProblem(
+  ) => sendUnrouted(
+    app,
+    methods,
     request,
     reply,
-    problemBody(
-      'route_not_found',
-      `no route matches ${request.method} ${request.url.split('?')[0] ?? ''}`,
-    ),
   ));
 
   app.setErrorHandler(handleError);

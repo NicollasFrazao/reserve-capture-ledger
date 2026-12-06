@@ -5,6 +5,7 @@ import type {
   LedgerRepository,
   ReservationRepository,
 } from '../application/ports.js';
+import { RequestInFlight } from '../application/errors.js';
 import type { StoredOutcome } from '../application/idempotency.js';
 import { Account } from '../domain/account.js';
 import type { LedgerEntryKind, LedgerEntryView, NewLedgerEntry } from '../domain/ledger-entry.js';
@@ -221,10 +222,34 @@ export class PgLedgerRepository implements LedgerRepository {
   }
 }
 
-/** Idempotency keys over the `idempotency_keys` table, claimed with `INSERT ... ON CONFLICT DO NOTHING`. */
+/** PostgreSQL's SQLSTATE for a lock wait that exceeded `lock_timeout`. */
+const LOCK_NOT_AVAILABLE = '55P03';
+
+function isLockTimeout(error: unknown): boolean {
+  return (
+    error instanceof Error
+    && 'code' in error
+    && error.code === LOCK_NOT_AVAILABLE
+  );
+}
+
+/**
+ * Idempotency keys over the `idempotency_keys` table, claimed with `INSERT ... ON CONFLICT DO NOTHING`.
+ *
+ * @remarks
+ * The claim runs under a transaction-local `lock_timeout`, so a duplicate
+ * waits for the request holding its key at most `claimTimeoutMs`, then gives
+ * up with `RequestInFlight` instead of holding a connection indefinitely.
+ */
 export class PgIdempotencyRepository implements IdempotencyRepository {
-  /** @param db - The pool, or the client of the current transaction. */
-  constructor(private readonly db: Queryable) {}
+  /**
+   * @param db - The pool, or the client of the current transaction.
+   * @param claimTimeoutMs - The longest a claim waits for another transaction holding the same key.
+   */
+  constructor(
+    private readonly db: Queryable,
+    private readonly claimTimeoutMs: number,
+  ) {}
 
   /** {@inheritDoc IdempotencyRepository.claim} */
   async claim(
@@ -232,17 +257,35 @@ export class PgIdempotencyRepository implements IdempotencyRepository {
     operation: string,
     fingerprint: string,
   ): Promise<boolean> {
-    const { rowCount } = await this.db.query(
-      `INSERT INTO idempotency_keys (key, operation, fingerprint) VALUES ($1, $2, $3)
-       ON CONFLICT (key) DO NOTHING`,
-      [
-        key,
-        operation,
-        fingerprint,
-      ],
+    const { rows } = await this.db.query<{ previous: string }>(
+      "SELECT current_setting('lock_timeout') AS previous, set_config('lock_timeout', $1, true)",
+      [`${this.claimTimeoutMs}ms`],
     );
 
-    return rowCount === 1;
+    try {
+      const { rowCount } = await this.db.query(
+        `INSERT INTO idempotency_keys (key, operation, fingerprint) VALUES ($1, $2, $3)
+         ON CONFLICT (key) DO NOTHING`,
+        [
+          key,
+          operation,
+          fingerprint,
+        ],
+      );
+
+      await this.db.query(
+        "SELECT set_config('lock_timeout', $1, true)",
+        [rows[0]?.previous ?? '0'],
+      );
+
+      return rowCount === 1;
+    } catch (error) {
+      if (isLockTimeout(error)) {
+        throw new RequestInFlight(key);
+      }
+
+      throw error;
+    }
   }
 
   /** {@inheritDoc IdempotencyRepository.find} */

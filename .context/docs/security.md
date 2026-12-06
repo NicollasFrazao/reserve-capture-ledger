@@ -14,12 +14,14 @@ scaffoldVersion: "2.0.0"
 
 | Threat | Mitigation |
 | --- | --- |
-| A retried or replayed request charges twice | Idempotency keys with stored outcomes; a key reused with another payload is a 409 |
+| A retried or replayed request charges twice | Idempotency keys with stored outcomes; a key reused with another payload is a 422 |
 | Concurrent requests overdraw an account | Row lock on the account; `CHECK (held <= balance)` |
 | A bug or a manual query rewrites history | Ledger triggers refuse `UPDATE`, `DELETE`, `TRUNCATE`; reservations cannot leave a final state |
 | SQL injection | Every query is parameterized (`$1`); `sonarjs/sql-queries` flags SQL built from strings |
-| Malformed input reaching the domain | zod at the HTTP boundary (`.strict()` rejects unknown fields), `Money` at the domain boundary |
-| Internal details leaking in errors | Unexpected errors answer a generic `internal_error`; details go to the server log only |
+| Malformed input reaching the domain | zod at the HTTP boundary (`.strict()` rejects unknown properties with a 422), `Money` at the domain boundary |
+| Log injection through a request id | `X-Request-Id` is echoed only when it is 1 to 128 of `[A-Za-z0-9_.:-]`; anything else is replaced by a new UUID |
+| A duplicate request holding a connection indefinitely | The idempotency claim waits at most `claimTimeoutMs`, then answers `409` with `Retry-After` |
+| Internal details leaking in errors | Unexpected errors answer a generic `internal_error` problem with only the `request_id` to trace it; details go to the server log only. An error code the catalog does not know is answered the same way |
 | Vulnerable dependencies | `npm audit --omit=dev --audit-level=high` as a CI job; Dependabot for npm and Actions; CodeQL |
 | Secrets in code | `sonarjs/no-hardcoded-secrets` and `no-hardcoded-passwords`; configuration from the environment |
 

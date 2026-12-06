@@ -16,9 +16,9 @@ Follow [agents/test-writer.md](../../agents/test-writer.md). The procedure:
 1. **Domain rule?** Add a unit test in `test/unit/` for the allowed case and each refusal (assert
    the `LedgerError` subclass and that state did not change).
 2. **Operation?** Add to `test/integration/`:
-   - the happy path through `post()`, asserting the response and the account view;
+   - the happy path through `post()` / `patch()`, asserting the snake_case response and the account view;
    - the replay: same key twice, `raw` equal, `replayed` true, one row;
-   - the conflict: same key, other payload, 409 and no effect;
+   - the reuse: same key, other payload, 422 `idempotency_key_reused` and no effect;
    - a race if money is involved: `Promise.all` on a `slowAccountLocks(50)` context.
 3. **Bug fix?** Write the failing test first, from the report, then fix.
 4. **Database guard?** A raw-SQL test in `invariants.test.ts` that expects the statement to be

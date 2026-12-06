@@ -15,7 +15,7 @@ goes here.
 
 | Id | Gap | Why it is open | What closes it |
 | --- | --- | --- | --- |
-| TD-01 | No authentication; idempotency keys are global | Out of scope for a showcase of the ledger mechanics | Auth at the gateway, `client_id` in the key's primary key |
+| TD-01 | No authentication or rate limiting; idempotency keys are global | Out of scope for a showcase of the ledger mechanics; recorded as an exception to the API conventions in ADR 0004 | Auth at the gateway, `client_id` in the key's primary key, `RateLimit` headers and `429` |
 | TD-02 | Idempotency keys are never purged | Correct by default; purging needs a retention decision | Scheduled `DELETE FROM idempotency_keys WHERE created_at < now() - interval '...'` |
 | TD-03 | A hot account serializes all its writes | Accepted in ADR 0001 | Conditional update, or sub-accounts |
 | TD-04 | The sweep runs in-process with `setInterval` | Simple and safe to run in every replica | A scheduled job, or `pg_cron` |

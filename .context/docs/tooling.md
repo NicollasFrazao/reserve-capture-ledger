@@ -14,7 +14,8 @@ scaffoldVersion: "2.0.0"
 
 | Script | What it runs | Catches |
 | --- | --- | --- |
-| `lint` | `eslint . --max-warnings 0` | type-aware errors, sonarjs bugs and smells, unused code, complexity, missing TSDoc, layout |
+| `lint` | `eslint . --max-warnings 0`, then `lint:openapi` | type-aware errors, sonarjs bugs and smells, unused code, complexity, missing TSDoc, layout; a broken OpenAPI document |
+| `lint:openapi` | `tsx scripts/lint-openapi.ts`: Redocly's `recommended-strict` rules on the document `buildOpenApiDocument()` serves | an invalid or incomplete OpenAPI document (missing operation ids, 4xx responses, licence, servers) |
 | `typecheck` | `tsc --noEmit` | type errors, strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` |
 | `check:architecture` | `depcruise src test` | layer violations, cycles, orphans, unresolvable imports |
 | `check:unused` | `knip` | unused files, exports, types and dependencies |

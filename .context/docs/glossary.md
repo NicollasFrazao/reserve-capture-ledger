@@ -22,9 +22,9 @@ Use these words in code, tests, logs and docs, with these meanings.
 | **available** | `balance - held`: what a new reservation can still hold. |
 | **reservation** | A hold with a lifetime, waiting to be captured, released or to expire. |
 | **reserve** | Place a reservation. Refused with `insufficient_funds` when `available` does not cover it. |
-| **capture** | Charge part or all of a reservation; the rest of the hold is released in the same step. |
-| **release** | Cancel a reservation; nothing is charged. |
-| **expire** | What the sweep does to a reservation past `expiresAt`; same effect as a release. |
+| **capture** | The transition `reserved → captured`: charge part or all of a reservation; the rest of the hold is released in the same step. Over HTTP, `PATCH /v1/reservations/{id}` with `{ "status": "captured", "captured_amount": n }`. |
+| **release** | The transition `reserved → released`: cancel a reservation; nothing is charged. Over HTTP, `PATCH /v1/reservations/{id}` with `{ "status": "released" }`. |
+| **expire** | The transition `reserved → expired`, made by the sweep to a reservation past `expiresAt`; same effect as a release. Clients cannot request it. |
 | **final state** | `captured`, `released` or `expired`. Terminal: nothing leaves a final state. |
 | **sweep** | The periodic job that expires due reservations. |
 | **due** | A reservation still `reserved` whose `expiresAt` has passed. |
@@ -32,6 +32,9 @@ Use these words in code, tests, logs and docs, with these meanings.
 | **idempotency key** | The client-chosen `Idempotency-Key` header that makes a retried write safe. |
 | **fingerprint** | SHA-256 of the operation and its normalized parameters; tells a replay from a conflict. |
 | **outcome** | The stored result of a keyed write: a value, or a `LedgerError` body. Replayed as is. |
+| **in flight** | A keyed write still running when a duplicate arrives; past the claim timeout the duplicate gets `409 request_in_flight`. |
+| **problem** | An error response: a problem details document (RFC 9457) with a `type`, a `code` and the `request_id`. |
+| **transition** | A reservation's move out of `reserved`: capture, release or expire. Exactly one per reservation. |
 | **replay** | Answering a repeated key with its stored outcome, without running the operation. |
 | **invariant** | A fact that must hold after every transaction, e.g. `held <= balance`. |
 

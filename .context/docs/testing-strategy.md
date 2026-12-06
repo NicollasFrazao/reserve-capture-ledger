@@ -14,9 +14,9 @@ Vitest 4, three projects in `vitest.config.ts`:
 
 | Project | Files | Needs | What it proves |
 | --- | --- | --- | --- |
-| `unit` | `test/unit/**/*.test.ts` | nothing | Money arithmetic, account holds, the reservation state machine, the request fingerprint, config parsing |
+| `unit` | `test/unit/**/*.test.ts` | nothing | Money arithmetic, account holds, the reservation state machine, the request fingerprint, config parsing, problem mapping |
 | `tooling` | `eslint-rules/*.test.mjs`, `scripts/*.test.mjs` | nothing | the local ESLint rules (RuleTester) and the context-surface scripts |
-| `integration` | `test/integration/**/*.test.ts` | PostgreSQL | the whole stack through `app.inject`, against a real database |
+| `integration` | `test/integration/**/*.test.ts` | PostgreSQL | the whole stack through `app.inject`, against a real database, and every response against the OpenAPI document |
 
 `npm test` runs all three; `npm run test:coverage` adds the V8 coverage gate: **80% on lines,
 branches, functions and statements** over `src/` (the composition root `src/server.ts` is
@@ -35,6 +35,12 @@ excluded: it only wires tested parts together).
 - **Every file ends each test with `expectLedgerConsistent(pool)`**: the `account_discrepancies`
   view is empty and each account's last `balance_after` equals its balance, across the whole
   database.
+- **Every response is checked against the contract.** `createTestContext` hooks `watchContract`
+  (`test/integration/contract.ts`) into its app: each response is matched to its operation in the
+  OpenAPI document, and an undocumented status, header, media type or property, or a missing
+  required header, is recorded. Each file calls `expectContractKept()` in its `afterEach`.
+- Requests go through `post`, `patch` and `get`, and the transitions through `capture` and
+  `release`, all in `helpers.ts`; `reservationOn` places a reservation and returns its id.
 - Time is a `FakeClock` the test advances; nothing sleeps waiting for an expiry.
 
 ## Race tests do not rely on luck
@@ -50,8 +56,9 @@ excluded: it only wires tested parts together).
 
 | File | Scenarios |
 | --- | --- |
-| `lifecycle.test.ts` | credit, reserve, capture, release, error mapping, request validation |
-| `idempotency.test.ts` | sequential and parallel replays, 409 on another payload or endpoint, stored rejections, a crash that leaves the key retryable |
+| `lifecycle.test.ts` | every route of `/v1`: credit, read, reserve, capture and release through `PATCH`, second capture, release after capture, 402, 404; the old routes answering 404 |
+| `http-conventions.test.ts` | 422 with JSON Pointers, the `PATCH` body rules, 400 (JSON, missing or malformed key), 413, 415, 406, `ETag` and `304`, `X-Request-Id`, the probes, the served OpenAPI document |
+| `idempotency.test.ts` | sequential and parallel replays (`POST` and `PATCH`), 422 on another payload or endpoint, stored rejections, `409` with `Retry-After` for a request in flight, a crash that leaves the key retryable |
 | `concurrency.test.ts` | 50 parallel reserves on an account that affords 23; uneven amounts; capture racing release; a mixed workload |
 | `expiry.test.ts` | sweep timing, late capture, final states untouched, four sweeps in parallel |
 | `invariants.test.ts` | a seeded random workload of every operation; SQL that tries to break each database guard |
@@ -61,16 +68,17 @@ excluded: it only wires tested parts together).
 
 - **Files mirror the code.** A unit test sits in `test/unit/` named after the module it covers:
   `src/domain/money.ts` → `test/unit/money.test.ts`, `src/application/idempotency.ts` →
-  `test/unit/idempotency.test.ts`, `src/infrastructure/config.ts` → `test/unit/config.test.ts`.
+  `test/unit/idempotency.test.ts`, `src/infrastructure/config.ts` → `test/unit/config.test.ts`,
+  `src/http/problems.ts` → `test/unit/problems.test.ts`.
   Integration tests are named after the behaviour they prove (`lifecycle`, `idempotency`,
   `concurrency`, `expiry`, `invariants`, `migrate`), because they cross every layer. Tests of the
   tooling sit next to it: `eslint-rules/*.test.mjs`, `scripts/*.test.mjs`.
 - **Arrange, act, assert**, separated by blank lines, one behaviour per `it`. The test name states
   the behaviour (`'a capture after expiry is refused even if the sweep has not run yet'`), not the
   method called.
-- **Assert on what a client sees**: the response through `post()` / `app.inject`, the account
-  through `GET /accounts/{id}`, and database state through `countRows` or SQL. Never on private
-  fields or on the order of internal calls.
+- **Assert on what a client sees**: the response through `post()` / `patch()` / `get()` /
+  `app.inject`, the account through `GET /v1/accounts/{id}`, and database state through
+  `countRows` or SQL. Never on private fields or on the order of internal calls.
 - **Fakes over mocks.** No `vi.mock` and no mocks of `pg`. Time is the `FakeClock` of
   `test/integration/helpers.ts`, behind the `Clock` port (`src/application/clock.ts`); a fault or a
   delay is a decorator on the transaction runner (`interceptTransactions`, `slowAccountLocks`),

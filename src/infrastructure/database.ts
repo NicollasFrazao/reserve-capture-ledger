@@ -8,6 +8,13 @@ import {
 } from './repositories.js';
 
 const DEFAULT_POOL_SIZE = 10;
+const DEFAULT_CLAIM_TIMEOUT_MS = 2000;
+
+/** Tunables of {@link PgTransactionRunner}. */
+export interface TransactionRunnerOptions {
+  /** The longest a duplicate request waits for the request holding its Idempotency-Key. */
+  claimTimeoutMs: number;
+}
 
 /**
  * Parses a bigint column into a number.
@@ -88,11 +95,18 @@ class PgTransaction implements Transaction {
 
   readonly idempotency: PgIdempotencyRepository;
 
-  constructor(private readonly client: pg.PoolClient) {
+  constructor(
+    private readonly client: pg.PoolClient,
+    options: TransactionRunnerOptions,
+  ) {
     this.accounts = new PgAccountRepository(client);
     this.reservations = new PgReservationRepository(client);
     this.ledger = new PgLedgerRepository(client);
-    this.idempotency = new PgIdempotencyRepository(client);
+
+    this.idempotency = new PgIdempotencyRepository(
+      client,
+      options.claimTimeoutMs,
+    );
   }
 
   async savepoint<T>(work: () => Promise<T>): Promise<T> {
@@ -114,8 +128,21 @@ class PgTransaction implements Transaction {
 
 /** Runs each transaction on its own pooled connection, at PostgreSQL's default READ COMMITTED level. */
 export class PgTransactionRunner implements TransactionRunner {
-  /** @param pool - Where connections are checked out from. */
-  constructor(private readonly pool: pg.Pool) {}
+  private readonly options: TransactionRunnerOptions;
+
+  /**
+   * @param pool - Where connections are checked out from.
+   * @param options - Overrides of the default claim timeout.
+   */
+  constructor(
+    private readonly pool: pg.Pool,
+    options: Partial<TransactionRunnerOptions> = {},
+  ) {
+    this.options = {
+      claimTimeoutMs: DEFAULT_CLAIM_TIMEOUT_MS,
+      ...options,
+    };
+  }
 
   /**
    * Runs `work` between BEGIN and COMMIT, and rolls back if it throws.
@@ -128,7 +155,11 @@ export class PgTransactionRunner implements TransactionRunner {
 
     try {
       await client.query('BEGIN');
-      const result = await work(new PgTransaction(client));
+
+      const result = await work(new PgTransaction(
+        client,
+        this.options,
+      ));
 
       await client.query('COMMIT');
 

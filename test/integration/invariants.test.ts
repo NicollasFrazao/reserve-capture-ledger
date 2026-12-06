@@ -1,10 +1,21 @@
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { createTestContext, expectLedgerConsistent, fundedAccount, newKey, post } from './helpers.js';
+import { expectContractKept } from './contract.js';
+import {
+  capture,
+  createTestContext,
+  expectLedgerConsistent,
+  fundedAccount,
+  newKey,
+  post,
+  release,
+  reservationOn,
+} from './helpers.js';
 
 const ctx = createTestContext();
 
 afterEach(async () => {
   await expectLedgerConsistent(ctx.pool);
+  expectContractKept();
 });
 
 afterAll(async () => {
@@ -60,32 +71,32 @@ describe('ledger invariant', () => {
             if (roll < 0.2) {
               await post(
                 ctx.app,
-                `/accounts/${pick(accounts)}/credits`,
+                `/v1/accounts/${pick(accounts)}/credits`,
                 { amount },
                 key,
               );
             } else if (roll < 0.6) {
               const response = await post(
                 ctx.app,
-                '/reservations',
+                '/v1/reservations',
                 {
-                  accountId: pick(accounts),
+                  account_id: pick(accounts),
                   amount,
-                  ttlSeconds: 30,
+                  ttl_seconds: 30,
                 },
                 key,
               );
 
               if (response.status === 201) {
-                open.push((response.body.reservation as { id: string }).id);
+                open.push(response.body.id as string);
               }
 
               if (next() < 0.3) {
                 await post(
                   ctx.app,
-                  '/reservations',
+                  '/v1/reservations',
                   {
-                    accountId: pick(accounts),
+                    account_id: pick(accounts),
                     amount,
                   },
                   key,
@@ -95,17 +106,16 @@ describe('ledger invariant', () => {
               roll < 0.8
                    && open.length > 0
             ) {
-              await post(
+              await capture(
                 ctx.app,
-                `/reservations/${pick(open)}/capture`,
-                { amount: 1 + Math.floor(next() * 40) },
+                pick(open),
+                1 + Math.floor(next() * 40),
                 key,
               );
             } else if (open.length > 0) {
-              await post(
+              await release(
                 ctx.app,
-                `/reservations/${pick(open)}/release`,
-                undefined,
+                pick(open),
                 key,
               );
             }
@@ -136,21 +146,16 @@ describe('database guards (the backstop behind the domain rules)', () => {
       100,
     );
 
-    const reserved = await post(
+    const reservationId = await reservationOn(
       ctx.app,
-      '/reservations',
-      {
-        accountId,
-        amount: 40,
-      },
+      accountId,
+      40,
     );
 
-    const reservationId = (reserved.body.reservation as { id: string }).id;
-
-    await post(
+    await capture(
       ctx.app,
-      `/reservations/${reservationId}/capture`,
-      { amount: 40 },
+      reservationId,
+      40,
     );
 
     return {
@@ -205,16 +210,11 @@ describe('database guards (the backstop behind the domain rules)', () => {
       100,
     );
 
-    const reserved = await post(
+    const reservationId = await reservationOn(
       ctx.app,
-      '/reservations',
-      {
-        accountId,
-        amount: 40,
-      },
+      accountId,
+      40,
     );
-
-    const reservationId = (reserved.body.reservation as { id: string }).id;
 
     await expect(ctx.pool.query(
       'UPDATE reservations SET amount = 1 WHERE id = $1',
@@ -223,10 +223,9 @@ describe('database guards (the backstop behind the domain rules)', () => {
       /immutable/,
     );
 
-    await post(
+    await release(
       ctx.app,
-      `/reservations/${reservationId}/release`,
-      undefined,
+      reservationId,
     );
   });
 

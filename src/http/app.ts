@@ -1,80 +1,284 @@
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { z } from 'zod';
+import type { z } from 'zod';
 import type { Execution } from '../application/idempotency.js';
 import type { LedgerService } from '../application/ledger-service.js';
-import { LedgerError } from '../domain/errors.js';
+import { type ErrorBody, LedgerError } from '../domain/errors.js';
+import {
+  acceptsJson,
+  entityTag,
+  JSON_MEDIA_TYPE,
+  matchesNoneMatch,
+  mediaTypeOf,
+  MERGE_PATCH_MEDIA_TYPE,
+  requestIdFrom,
+} from './negotiation.js';
+import { buildOpenApiDocument } from './openapi.js';
+import {
+  HttpStatus,
+  type InputLocation,
+  type InvalidField,
+  invalidFields,
+  PROBLEM_MEDIA_TYPE,
+  type ProblemCode,
+  PROBLEMS,
+  statusOf,
+  toProblem,
+} from './problems.js';
+import {
+  accountParams,
+  creditRequest,
+  idempotencyKeyHeader,
+  reservationParams,
+  reservationPatch,
+  reserveRequest,
+  toAccountResource,
+  toReservationResource,
+} from './schemas.js';
 
-const HTTP_OK = 200;
-const HTTP_CREATED = 201;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_UNPROCESSABLE = 422;
-const HTTP_INTERNAL_ERROR = 500;
+const RETRY_AFTER_SECONDS = '1';
+const CACHE_CONTROL = 'Cache-Control';
+const NO_STORE = 'private, no-store';
+const REVALIDATE = 'private, no-cache';
+const RESERVATIONS_PATH = '/v1/reservations';
+const RESERVATION_PATH = '/v1/reservations/:id';
+const PARAMETER: InputLocation = 'parameter';
+const BODY: InputLocation = 'body';
 
-/** Business error code to HTTP status. Anything unlisted is a 500. */
-const STATUS_BY_CODE: Readonly<Record<string, number>> = {
-  bad_request: HTTP_BAD_REQUEST,
-  invalid_amount: HTTP_BAD_REQUEST,
-  invalid_ttl: HTTP_BAD_REQUEST,
-  account_not_found: HTTP_NOT_FOUND,
-  reservation_not_found: HTTP_NOT_FOUND,
-  idempotency_key_conflict: HTTP_CONFLICT,
-  invalid_transition: HTTP_CONFLICT,
-  reservation_expired: HTTP_CONFLICT,
-  insufficient_funds: HTTP_UNPROCESSABLE,
-  capture_exceeds_reservation: HTTP_UNPROCESSABLE,
-};
-
-const accountId = z.string().regex(
-  /^[\w-]{1,64}$/,
-  'letters, digits, "_" or "-", up to 64',
-);
-
-const amount = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
-
-const accountParams = z.object({ id: accountId });
-const reservationParams = z.object({ id: z.uuid() });
-const creditBody = z.object({ amount }).strict();
-const captureBody = z.object({ amount }).strict();
-const releaseBody = z.object({}).strict().optional();
-
-const reserveBody = z.object({
-  accountId,
-  amount,
-  ttlSeconds: z.number().int().positive().optional(),
-}).strict();
-
-const idempotencyHeaders = z.object({
-  'idempotency-key': z
-    .string({ error: 'the Idempotency-Key header is required' })
-    .regex(
-      /^[\x21-\x7E]{1,255}$/,
-      'Idempotency-Key must be 1 to 255 visible ASCII characters',
-    ),
-});
+/** Problem codes a client should retry after a pause; they carry `Retry-After`. */
+const RETRYABLE: ReadonlySet<string> = new Set<ProblemCode>([
+  'request_in_flight',
+  'service_unavailable',
+]);
 
 /** A request the HTTP layer refuses before it reaches the service. */
-class BadRequest extends LedgerError {
-  readonly code = 'bad_request';
+class HttpProblem extends Error {
+  /**
+   * @param code - The problem code; its status comes from the catalog.
+   * @param detail - What is wrong with this request.
+   * @param errors - The invalid fields, for a validation failure.
+   */
+  constructor(
+    readonly code: ProblemCode,
+    readonly detail: string,
+    readonly errors?: InvalidField[],
+  ) {
+    super(detail);
+  }
 }
 
+function sendProblem(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  error: ErrorBody,
+  errors?: InvalidField[],
+): FastifyReply {
+  if (RETRYABLE.has(error.code)) {
+    void reply.header(
+      'Retry-After',
+      RETRY_AFTER_SECONDS,
+    );
+  }
+
+  return reply
+    .code(statusOf(error.code))
+    .type(PROBLEM_MEDIA_TYPE)
+    .send(toProblem(
+      error,
+      request.id,
+      errors,
+    ));
+}
+
+function problemBody(
+  code: ProblemCode,
+  detail: string,
+): ErrorBody {
+  return {
+    code,
+    message: detail,
+    details: {},
+  };
+}
+
+/** The problem of an error Fastify raised itself: unreadable JSON, a body too large, an unknown media type. */
+function fastifyProblem(error: FastifyError): ErrorBody | undefined {
+  if (
+    typeof error.statusCode !== 'number'
+    || error.statusCode < HttpStatus.badRequest
+    || error.statusCode >= HttpStatus.internalError
+  ) {
+    return undefined;
+  }
+
+  const codes: Partial<Record<number, ProblemCode>> = {
+    [HttpStatus.payloadTooLarge]: 'payload_too_large',
+    [HttpStatus.unsupportedMediaType]: 'unsupported_media_type',
+  };
+
+  return problemBody(
+    codes[error.statusCode] ?? 'malformed_request',
+    error.message,
+  );
+}
+
+/** Maps every error a route can raise to a problem details response. */
+function handleError(
+  error: FastifyError,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): FastifyReply {
+  if (error instanceof HttpProblem) {
+    return sendProblem(
+      request,
+      reply,
+      problemBody(
+        error.code,
+        error.detail,
+      ),
+      error.errors,
+    );
+  }
+
+  const known = error instanceof LedgerError ? error.toJSON() : fastifyProblem(error);
+
+  if (known !== undefined) {
+    return sendProblem(
+      request,
+      reply,
+      known,
+    );
+  }
+
+  request.log.error(error);
+
+  return sendProblem(
+    request,
+    reply,
+    problemBody(
+      'internal_error',
+      PROBLEMS.internal_error.example,
+    ),
+  );
+}
+
+/**
+ * Refuses a body of another media type than the route's.
+ *
+ * @throws {@link HttpProblem} `unsupported_media_type` when the body has another media type.
+ */
+function requireMediaType(
+  request: FastifyRequest,
+  expected: string,
+): void {
+  const actual = mediaTypeOf(request.headers['content-type']);
+
+  if (
+    actual !== undefined
+    && actual !== expected
+  ) {
+    throw new HttpProblem(
+      'unsupported_media_type',
+      `this route accepts ${expected} only`,
+    );
+  }
+}
+
+/**
+ * Reads the Idempotency-Key header.
+ *
+ * @throws {@link HttpProblem} `idempotency_key_required` when it is missing, `malformed_request` when it is invalid.
+ */
 function idempotencyKey(request: FastifyRequest): string {
-  return idempotencyHeaders.parse(request.headers)['idempotency-key'];
+  const header = request.headers['idempotency-key'];
+
+  if (header === undefined) {
+    throw new HttpProblem(
+      'idempotency_key_required',
+      'this operation moves money and requires an Idempotency-Key header',
+    );
+  }
+
+  const parsed = idempotencyKeyHeader.safeParse(header);
+
+  if (!parsed.success) {
+    throw new HttpProblem(
+      'malformed_request',
+      'the Idempotency-Key header is malformed',
+      parsed.error.issues.map((issue) => ({
+        parameter: 'Idempotency-Key',
+        detail: issue.message,
+      })),
+    );
+  }
+
+  return parsed.data;
 }
 
-function statusOf(code: string): number {
-  return STATUS_BY_CODE[code] ?? HTTP_INTERNAL_ERROR;
+/** The result of one schema applied to one part of the request. */
+type Parsed<T> = {
+  ok: true;
+  data: T;
+} | {
+  ok: false;
+  errors: InvalidField[];
+};
+
+function parse<T>(
+  schema: z.ZodType<T>,
+  input: unknown,
+  location: InputLocation,
+): Parsed<T> {
+  const parsed = schema.safeParse(input);
+
+  return parsed.success
+    ? {
+        ok: true,
+        data: parsed.data,
+      }
+    : {
+        ok: false,
+        errors: invalidFields(
+          parsed.error,
+          location,
+        ),
+      };
+}
+
+/**
+ * Unwraps the parts of a request, or refuses it listing every invalid field of every part.
+ *
+ * @throws {@link HttpProblem} `validation_failed` when any part is invalid.
+ */
+function validated<T extends unknown[]>(...results: { [K in keyof T]: Parsed<T[K]> }): T {
+  const errors = results.flatMap((result) => result.ok ? [] : result.errors);
+
+  if (errors.length > 0) {
+    throw new HttpProblem(
+      'validation_failed',
+      `the request has ${errors.length} invalid field${errors.length === 1 ? '' : 's'}`,
+      errors,
+    );
+  }
+
+  return results.map((result) => result.ok ? result.data : undefined) as T;
+}
+
+/** What a successful write answers. */
+interface Success {
+  status: number;
+  body: unknown;
+  location?: string;
 }
 
 /** Writes an execution. The same outcome always produces the same response. */
-function reply<T>(
-  res: FastifyReply,
+function sendExecution<T>(
+  request: FastifyRequest,
+  reply: FastifyReply,
   execution: Execution<T>,
-  successStatus: number,
+  success: (value: T) => Success,
 ): FastifyReply {
   if (execution.replayed) {
-    void res.header(
+    void reply.header(
       'Idempotent-Replayed',
       'true',
     );
@@ -82,60 +286,285 @@ function reply<T>(
 
   const { outcome } = execution;
 
-  return outcome.ok
-    ? res.code(successStatus).send(outcome.value)
-    : res.code(statusOf(outcome.error.code)).send({ error: outcome.error });
+  if (!outcome.ok) {
+    return sendProblem(
+      request,
+      reply,
+      outcome.error,
+    );
+  }
+
+  const answer = success(outcome.value);
+
+  if (answer.location !== undefined) {
+    void reply.header(
+      'Location',
+      answer.location,
+    );
+  }
+
+  return reply.code(answer.status).send(answer.body);
 }
 
-function sendError(
-  res: FastifyReply,
-  error: LedgerError,
-): FastifyReply {
-  return res.code(statusOf(error.code)).send({ error: error.toJSON() });
-}
-
-/** Maps every error a route can raise to the one error shape clients see. */
-function handleError(
-  error: FastifyError,
+/** Answers a read with its `ETag`, or a 304 when the caller already holds that version. */
+function sendCacheable(
   request: FastifyRequest,
-  res: FastifyReply,
+  reply: FastifyReply,
+  body: unknown,
 ): FastifyReply {
-  if (error instanceof z.ZodError) {
-    const message = error.issues
-      .map((issue) => `${issue.path.join('.') || 'request'}: ${issue.message}`)
-      .join('; ');
+  const serialized = JSON.stringify(body);
+  const tag = entityTag(serialized);
 
-    return sendError(
-      res,
-      new BadRequest(message),
+  void reply
+    .header(
+      'ETag',
+      tag,
+    )
+    .header(
+      CACHE_CONTROL,
+      REVALIDATE,
     );
+
+  if (matchesNoneMatch(
+    request.headers['if-none-match'],
+    tag,
+  )) {
+    return reply.code(HttpStatus.notModified).send();
   }
 
-  if (error instanceof LedgerError) {
-    return sendError(
-      res,
-      error,
-    );
-  }
+  return reply
+    .code(HttpStatus.ok)
+    .type(JSON_MEDIA_TYPE)
+    .send(serialized);
+}
 
-  // Fastify's own client errors: malformed JSON, wrong content type, body too large.
-  if (
-    typeof error.statusCode === 'number'
-    && error.statusCode >= HTTP_BAD_REQUEST
-    && error.statusCode < HTTP_INTERNAL_ERROR
-  ) {
-    return res.code(error.statusCode).send({ error: new BadRequest(error.message).toJSON() });
-  }
+function routeAccounts(
+  app: FastifyInstance,
+  service: LedgerService,
+): void {
+  app.post(
+    '/v1/accounts/:id/credits',
+    async (
+      request,
+      reply,
+    ) => {
+      requireMediaType(
+        request,
+        JSON_MEDIA_TYPE,
+      );
 
-  request.log.error(error);
+      const key = idempotencyKey(request);
 
-  return res.code(HTTP_INTERNAL_ERROR).send({
-    error: {
-      code: 'internal_error',
-      message: 'internal error',
-      details: {},
+      const [
+        { id },
+        body,
+      ] = validated(
+        parse(
+          accountParams,
+          request.params,
+          PARAMETER,
+        ),
+        parse(
+          creditRequest,
+          request.body,
+          BODY,
+        ),
+      );
+
+      const execution = await service.credit({
+        accountId: id,
+        amount: body.amount,
+        idempotencyKey: key,
+      });
+
+      return sendExecution(
+        request,
+        reply,
+        execution,
+        (value) => ({
+          status: HttpStatus.created,
+          body: toAccountResource(value.account),
+        }),
+      );
     },
-  });
+  );
+
+  app.get(
+    '/v1/accounts/:id',
+    async (
+      request,
+      reply,
+    ) => {
+      const [{ id }] = validated(parse(
+        accountParams,
+        request.params,
+        PARAMETER,
+      ));
+
+      return sendCacheable(
+        request,
+        reply,
+        toAccountResource(await service.getAccount(id)),
+      );
+    },
+  );
+}
+
+function routeReservations(
+  app: FastifyInstance,
+  service: LedgerService,
+): void {
+  app.post(
+    RESERVATIONS_PATH,
+    async (
+      request,
+      reply,
+    ) => {
+      requireMediaType(
+        request,
+        JSON_MEDIA_TYPE,
+      );
+
+      const key = idempotencyKey(request);
+
+      const [body] = validated(parse(
+        reserveRequest,
+        request.body,
+        BODY,
+      ));
+
+      const execution = await service.reserve({
+        accountId: body.account_id,
+        amount: body.amount,
+        ttlSeconds: body.ttl_seconds,
+        idempotencyKey: key,
+      });
+
+      return sendExecution(
+        request,
+        reply,
+        execution,
+        (value) => ({
+          status: HttpStatus.created,
+          body: toReservationResource(value.reservation),
+          location: `${RESERVATIONS_PATH}/${value.reservation.id}`,
+        }),
+      );
+    },
+  );
+
+  app.get(
+    RESERVATION_PATH,
+    async (
+      request,
+      reply,
+    ) => {
+      const [{ id }] = validated(parse(
+        reservationParams,
+        request.params,
+        PARAMETER,
+      ));
+
+      return sendCacheable(
+        request,
+        reply,
+        toReservationResource(await service.getReservation(id)),
+      );
+    },
+  );
+
+  app.patch(
+    RESERVATION_PATH,
+    async (
+      request,
+      reply,
+    ) => {
+      requireMediaType(
+        request,
+        MERGE_PATCH_MEDIA_TYPE,
+      );
+
+      const key = idempotencyKey(request);
+
+      const [
+        { id },
+        patch,
+      ] = validated(
+        parse(
+          reservationParams,
+          request.params,
+          PARAMETER,
+        ),
+        parse(
+          reservationPatch,
+          request.body,
+          BODY,
+        ),
+      );
+
+      const execution = patch.status === 'captured'
+        ? await service.capture({
+            reservationId: id,
+            amount: patch.captured_amount,
+            idempotencyKey: key,
+          })
+        : await service.release({
+            reservationId: id,
+            idempotencyKey: key,
+          });
+
+      return sendExecution(
+        request,
+        reply,
+        execution,
+        (value) => ({
+          status: HttpStatus.ok,
+          body: toReservationResource(value.reservation),
+        }),
+      );
+    },
+  );
+}
+
+function routeOperational(
+  app: FastifyInstance,
+  service: LedgerService,
+): void {
+  const document = JSON.stringify(buildOpenApiDocument());
+
+  app.get(
+    '/v1/openapi.json',
+    (
+      _request,
+      reply,
+    ) => reply.type(JSON_MEDIA_TYPE).send(document),
+  );
+
+  app.get(
+    '/health/live',
+    () => ({ status: 'ok' }),
+  );
+
+  app.get(
+    '/health/ready',
+    async (request) => {
+      try {
+        await service.checkDatabase();
+      } catch (error) {
+        request.log.warn(
+          { error },
+          'readiness check failed',
+        );
+
+        throw new HttpProblem(
+          'service_unavailable',
+          PROBLEMS.service_unavailable.example,
+        );
+      }
+
+      return { status: 'ok' };
+    },
+  );
 }
 
 /** Options of {@link buildApp}. */
@@ -148,9 +577,12 @@ export interface AppOptions {
  * Builds the HTTP API over a {@link LedgerService}.
  *
  * @remarks
- * Every POST requires an `Idempotency-Key` header. Responses replayed from a
- * stored outcome carry `Idempotent-Replayed: true`. Errors share one shape:
- * `{ "error": { "code", "message", "details" } }`.
+ * The public routes are under `/v1` and follow `.context/docs/api-conventions.md`:
+ * snake_case JSON, problem details (`application/problem+json`) for every
+ * error, `X-Request-Id` on every response. Every write requires an
+ * `Idempotency-Key` header, and a response replayed from a stored outcome
+ * carries `Idempotent-Replayed: true`. The contract is served at
+ * `/v1/openapi.json`.
  *
  * @param service - The use cases the routes call.
  * @param options - Server options; see {@link AppOptions}.
@@ -159,110 +591,83 @@ export function buildApp(
   service: LedgerService,
   options: AppOptions = {},
 ): FastifyInstance {
-  const app = Fastify({ logger: options.logger ?? false });
+  const app = Fastify({
+    logger: options.logger ?? false,
+    requestIdHeader: false,
+    genReqId: (request) => requestIdFrom(request.headers['x-request-id']),
+  });
 
-  app.post(
-    '/accounts/:id/credits',
+  app.addContentTypeParser(
+    MERGE_PATCH_MEDIA_TYPE,
+    { parseAs: 'string' },
+    app.getDefaultJsonParser(
+      'error',
+      'error',
+    ),
+  );
+
+  app.addHook(
+    'onRequest',
+    (
+      request,
+      _reply,
+      done,
+    ) => {
+      done(acceptsJson(request.headers.accept)
+        ? undefined
+        : new HttpProblem(
+            'not_acceptable',
+            PROBLEMS.not_acceptable.example,
+          ));
+    },
+  );
+
+  app.addHook(
+    'onSend',
     async (
       request,
-      res,
+      reply,
     ) => {
-      const key = idempotencyKey(request);
-      const { id } = accountParams.parse(request.params);
-      const body = creditBody.parse(request.body);
-
-      const execution = await service.credit({
-        accountId: id,
-        amount: body.amount,
-        idempotencyKey: key,
-      });
-
-      return reply(
-        res,
-        execution,
-        HTTP_CREATED,
+      void reply.header(
+        'X-Request-Id',
+        request.id,
       );
+
+      if (!reply.hasHeader(CACHE_CONTROL)) {
+        void reply.header(
+          CACHE_CONTROL,
+          NO_STORE,
+        );
+      }
     },
   );
 
-  app.get(
-    '/accounts/:id',
-    async (request) => {
-      const { id } = accountParams.parse(request.params);
-
-      return service.getAccount(id);
-    },
+  routeAccounts(
+    app,
+    service,
   );
 
-  app.post(
-    '/reservations',
-    async (
-      request,
-      res,
-    ) => {
-      const key = idempotencyKey(request);
-      const body = reserveBody.parse(request.body);
-
-      const execution = await service.reserve({
-        ...body,
-        idempotencyKey: key,
-      });
-
-      return reply(
-        res,
-        execution,
-        HTTP_CREATED,
-      );
-    },
+  routeReservations(
+    app,
+    service,
   );
 
-  app.post(
-    '/reservations/:id/capture',
-    async (
-      request,
-      res,
-    ) => {
-      const key = idempotencyKey(request);
-      const { id } = reservationParams.parse(request.params);
-      const body = captureBody.parse(request.body);
-
-      const execution = await service.capture({
-        reservationId: id,
-        amount: body.amount,
-        idempotencyKey: key,
-      });
-
-      return reply(
-        res,
-        execution,
-        HTTP_OK,
-      );
-    },
+  routeOperational(
+    app,
+    service,
   );
 
-  app.post(
-    '/reservations/:id/release',
-    async (
-      request,
-      res,
-    ) => {
-      const key = idempotencyKey(request);
-      const { id } = reservationParams.parse(request.params);
-
-      releaseBody.parse(request.body ?? undefined);
-
-      const execution = await service.release({
-        reservationId: id,
-        idempotencyKey: key,
-      });
-
-      return reply(
-        res,
-        execution,
-        HTTP_OK,
-      );
-    },
-  );
+  app.setNotFoundHandler((
+    request,
+    reply,
+  ) => sendProblem(
+    request,
+    reply,
+    problemBody(
+      'route_not_found',
+      `no route matches ${request.method} ${request.url.split('?')[0] ?? ''}`,
+    ),
+  ));
 
   app.setErrorHandler(handleError);
 

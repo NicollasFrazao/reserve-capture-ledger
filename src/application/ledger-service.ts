@@ -5,7 +5,7 @@ import type { LedgerEntryView } from '../domain/ledger-entry.js';
 import { Money } from '../domain/money.js';
 import { Reservation, type ReservationView } from '../domain/reservation.js';
 import { type Clock, systemClock } from './clock.js';
-import { IdempotencyKeyConflict, InvalidTtl } from './errors.js';
+import { IdempotencyKeyReused, InvalidTtl } from './errors.js';
 import { type Execution, fingerprint, type IdempotentRequest, type Outcome } from './idempotency.js';
 import type { Transaction, TransactionRunner } from './ports.js';
 
@@ -99,7 +99,8 @@ const DEFAULT_OPTIONS: LedgerServiceOptions = {
  * {@link LedgerError} subclasses raised inside the transaction) come back as a
  * failed outcome, not as a rejected promise, because they are stored and
  * replayed like successes. Only invalid input, detected before anything is
- * written, is thrown.
+ * written, and a duplicate that waited too long for the request holding its
+ * key (`RequestInFlight`, raised by the idempotency repository) are thrown.
  */
 export class LedgerService {
   private readonly options: LedgerServiceOptions;
@@ -327,6 +328,34 @@ export class LedgerService {
   }
 
   /**
+   * Reads a reservation.
+   *
+   * @throws {@link ReservationNotFound} when no reservation has that id.
+   */
+  async getReservation(reservationId: string): Promise<ReservationView> {
+    const reservation = await this.db.transaction((tx) => tx.reservations.find(reservationId));
+
+    if (reservation === null) {
+      throw new ReservationNotFound(reservationId);
+    }
+
+    return reservation.toView();
+  }
+
+  /**
+   * Resolves when the database accepts a transaction; rejects otherwise.
+   *
+   * @remarks
+   * The readiness probe: an empty transaction is the cheapest round trip that
+   * proves a pooled connection works.
+   *
+   * @throws whatever the transaction runner throws when the database does not answer.
+   */
+  async checkDatabase(): Promise<void> {
+    await this.db.transaction(() => Promise.resolve());
+  }
+
+  /**
    * Expires reservations whose time has passed and frees their holds.
    *
    * @remarks
@@ -471,7 +500,7 @@ export class LedgerService {
       return {
         outcome: {
           ok: false,
-          error: new IdempotencyKeyConflict(key).toJSON(),
+          error: new IdempotencyKeyReused(key).toJSON(),
         },
         replayed: false,
       };

@@ -5,8 +5,9 @@ import { expect, inject } from 'vitest';
 import type { Clock } from '../../src/application/clock.js';
 import { LedgerService } from '../../src/application/ledger-service.js';
 import type { Transaction, TransactionRunner } from '../../src/application/ports.js';
-import { createPool, PgTransactionRunner } from '../../src/infrastructure/database.js';
+import { createPool, PgTransactionRunner, type TransactionRunnerOptions } from '../../src/infrastructure/database.js';
 import { buildApp } from '../../src/http/app.js';
+import { watchContract } from './contract.js';
 
 /** A clock the test moves by hand. Starts at the real current time. */
 class FakeClock implements Clock {
@@ -36,15 +37,27 @@ export interface TestContext {
 /**
  * Builds a {@link TestContext} on the database the global setup prepared.
  *
+ * @remarks
+ * Every response of its app is checked against the OpenAPI document; each
+ * file asserts the result with `expectContractKept`.
+ *
  * @param wrapRunner - Optionally decorates the transaction runner, to inject failures or delays.
+ * @param runnerOptions - Overrides of the transaction runner's options, e.g. a short claim timeout.
  */
-export function createTestContext(wrapRunner?: (runner: TransactionRunner) => TransactionRunner): TestContext {
+export function createTestContext(
+  wrapRunner?: (runner: TransactionRunner) => TransactionRunner,
+  runnerOptions: Partial<TransactionRunnerOptions> = {},
+): TestContext {
   const pool = createPool(
     inject('databaseUrl'),
     20,
   );
 
-  const runner = new PgTransactionRunner(pool);
+  const runner = new PgTransactionRunner(
+    pool,
+    runnerOptions,
+  );
+
   const clock = new FakeClock();
 
   const service = new LedgerService(
@@ -53,6 +66,8 @@ export function createTestContext(wrapRunner?: (runner: TransactionRunner) => Tr
   );
 
   const app = buildApp(service);
+
+  watchContract(app);
 
   return {
     pool,
@@ -114,42 +129,166 @@ export const newAccountId = (): string => `acct-${randomUUID()}`;
 /** A fresh Idempotency-Key. */
 export const newKey = (): string => randomUUID();
 
-/** What {@link post} returns. */
-export interface PostResult {
+/** What {@link post}, {@link patch} and {@link get} return. */
+export interface HttpResult {
   status: number;
   body: Record<string, unknown>;
   raw: string;
   replayed: boolean;
+  headers: Record<string, string | string[] | number | undefined>;
+}
+
+/** The body of a problem details response, as the tests read it. */
+export interface ProblemBody {
+  type: string;
+  title: string;
+  status: number;
+  detail: string;
+  code: string;
+  request_id: string;
+  errors?: {
+    pointer?: string;
+    parameter?: string;
+    detail: string;
+  }[];
+  [extension: string]: unknown;
+}
+
+/** Reads a problem body. */
+export const problemOf = (result: HttpResult): ProblemBody => result.body as unknown as ProblemBody;
+
+async function send(
+  app: FastifyInstance,
+  request: {
+    method: 'GET' | 'POST' | 'PATCH';
+    url: string;
+    headers: Record<string, string>;
+    payload?: string;
+  },
+): Promise<HttpResult> {
+  const response = await app.inject(request);
+
+  return {
+    status: response.statusCode,
+    body: response.body === '' ? {} : response.json<Record<string, unknown>>(),
+    raw: response.body,
+    replayed: response.headers['idempotent-replayed'] === 'true',
+    headers: response.headers,
+  };
+}
+
+function writeHeaders(
+  contentType: string,
+  key: string | null,
+  body: unknown,
+): Record<string, string> {
+  return {
+    ...(body === undefined ? {} : { 'content-type': contentType }),
+    ...(key === null ? {} : { 'idempotency-key': key }),
+  };
 }
 
 /**
- * POSTs through the app with an Idempotency-Key.
+ * POSTs JSON through the app with an Idempotency-Key.
  *
  * @param app - The app under test.
  * @param url - The path to post to.
  * @param body - The JSON body; `undefined` sends none.
  * @param key - The key to send; a fresh one by default, `null` to send none.
  */
-export async function post(
+export function post(
   app: FastifyInstance,
   url: string,
   body: unknown,
   key: string | null = newKey(),
-): Promise<PostResult> {
-  const response = await app.inject({
-    method: 'POST',
-    url,
-    headers: key === null ? {} : { 'idempotency-key': key },
-    ...(body === undefined ? {} : { payload: body as Record<string, unknown> }),
-  });
-
-  return {
-    status: response.statusCode,
-    body: response.json<Record<string, unknown>>(),
-    raw: response.body,
-    replayed: response.headers['idempotent-replayed'] === 'true',
-  };
+): Promise<HttpResult> {
+  return send(
+    app,
+    {
+      method: 'POST',
+      url,
+      headers: writeHeaders(
+        'application/json',
+        key,
+        body,
+      ),
+      ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
+    },
+  );
 }
+
+/**
+ * PATCHes a JSON Merge Patch through the app with an Idempotency-Key.
+ *
+ * @param app - The app under test.
+ * @param url - The path to patch.
+ * @param body - The merge patch.
+ * @param key - The key to send; a fresh one by default, `null` to send none.
+ */
+export function patch(
+  app: FastifyInstance,
+  url: string,
+  body: unknown,
+  key: string | null = newKey(),
+): Promise<HttpResult> {
+  return send(
+    app,
+    {
+      method: 'PATCH',
+      url,
+      headers: writeHeaders(
+        'application/merge-patch+json',
+        key,
+        body,
+      ),
+      payload: JSON.stringify(body),
+    },
+  );
+}
+
+/** GETs through the app, with optional request headers. */
+export function get(
+  app: FastifyInstance,
+  url: string,
+  headers: Record<string, string> = {},
+): Promise<HttpResult> {
+  return send(
+    app,
+    {
+      method: 'GET',
+      url,
+      headers,
+    },
+  );
+}
+
+/** Captures a reservation through `PATCH /v1/reservations/{id}`. */
+export const capture = (
+  app: FastifyInstance,
+  reservationId: string,
+  amount: number,
+  key: string | null = newKey(),
+): Promise<HttpResult> => patch(
+  app,
+  `/v1/reservations/${reservationId}`,
+  {
+    status: 'captured',
+    captured_amount: amount,
+  },
+  key,
+);
+
+/** Releases a reservation through `PATCH /v1/reservations/{id}`. */
+export const release = (
+  app: FastifyInstance,
+  reservationId: string,
+  key: string | null = newKey(),
+): Promise<HttpResult> => patch(
+  app,
+  `/v1/reservations/${reservationId}`,
+  { status: 'released' },
+  key,
+);
 
 /** Opens an account with `amount` credits and returns its id. */
 export async function fundedAccount(
@@ -160,13 +299,35 @@ export async function fundedAccount(
 
   const { status } = await post(
     app,
-    `/accounts/${id}/credits`,
+    `/v1/accounts/${id}/credits`,
     { amount },
   );
 
   expect(status).toBe(201);
 
   return id;
+}
+
+/** Reserves `amount` on an account, expects it to succeed, and returns the reservation id. */
+export async function reservationOn(
+  app: FastifyInstance,
+  accountId: string,
+  amount: number,
+  ttlSeconds?: number,
+): Promise<string> {
+  const response = await post(
+    app,
+    '/v1/reservations',
+    {
+      account_id: accountId,
+      amount,
+      ...(ttlSeconds === undefined ? {} : { ttl_seconds: ttlSeconds }),
+    },
+  );
+
+  expect(response.status).toBe(201);
+
+  return response.body.id as string;
 }
 
 /** Counts the rows `sql` returns. */

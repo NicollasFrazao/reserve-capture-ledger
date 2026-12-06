@@ -27,13 +27,14 @@ scaffoldVersion: "2.0.0"
    a reservation before its account can deadlock against capture and the sweep.
 4. **A balance change without a ledger entry**, or a `held` change without the matching
    reservation status. `account_discrepancies` catches it only if a test exercises the path.
-5. **A new `LedgerError` code not in `STATUS_BY_CODE`**: it answers 500 instead of its status.
-6. **Check-then-act.** Reading a row, deciding, then writing without a lock or a constraint.
-7. **Domain importing anything** (dependency-cruiser fails), or the application importing `pg`.
-8. **An edited migration.** Applied migrations are immutable; a change is a new file.
+5. **A new `LedgerError` code not in `PROBLEMS`** (`src/http/problems.ts`): it answers 500 instead of its status.
+6. **A route outside [api-conventions](../docs/api-conventions.md)** (a verb in the path, a camelCase property, an error that is not a problem document) without an ADR linked from its OpenAPI description.
+7. **Check-then-act.** Reading a row, deciding, then writing without a lock or a constraint.
+8. **Domain importing anything** (dependency-cruiser fails), or the application importing `pg`.
+9. **An edited migration.** Applied migrations are immutable; a change is a new file.
 
 ## Tests to ask for
 
-A change to money or state: the happy path, the replay, the conflict, and a race test using
+A change to money or state: the happy path, the replay, the reused key (422), and a race test using
 `slowAccountLocks` or a parallel `Promise.all`. A new guard in SQL: a raw-SQL test that tries to
 break it (`invariants.test.ts`).

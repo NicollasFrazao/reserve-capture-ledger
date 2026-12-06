@@ -1,35 +1,38 @@
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { countRows, createTestContext, expectLedgerConsistent, fundedAccount, post } from './helpers.js';
+import { expectContractKept } from './contract.js';
+import {
+  capture,
+  countRows,
+  createTestContext,
+  expectLedgerConsistent,
+  fundedAccount,
+  get,
+  problemOf,
+  release,
+  reservationOn,
+} from './helpers.js';
 
 const ctx = createTestContext();
 
 afterEach(async () => {
   await expectLedgerConsistent(ctx.pool);
+  expectContractKept();
 });
 
 afterAll(async () => {
   await ctx.close();
 });
 
-async function reserve(
+const reserve = (
   accountId: string,
   amount: number,
   ttlSeconds: number,
-): Promise<string> {
-  const response = await post(
-    ctx.app,
-    '/reservations',
-    {
-      accountId,
-      amount,
-      ttlSeconds,
-    },
-  );
-
-  expect(response.status).toBe(201);
-
-  return (response.body.reservation as { id: string }).id;
-}
+): Promise<string> => reservationOn(
+  ctx.app,
+  accountId,
+  amount,
+  ttlSeconds,
+);
 
 async function statusOf(reservationId: string): Promise<string | undefined> {
   const { rows } = await ctx.pool.query<{ status: string }>(
@@ -85,14 +88,19 @@ describe('reservation expiry', () => {
 
     ctx.clock.advanceSeconds(31);
 
-    const late = await post(
+    const late = await capture(
       ctx.app,
-      `/reservations/${reservationId}/capture`,
-      { amount: 60 },
+      reservationId,
+      60,
     );
 
     expect(late.status).toBe(409);
-    expect((late.body.error as { code: string }).code).toBe('reservation_expired');
+
+    expect(problemOf(late)).toMatchObject({
+      type: '/problems/reservation-expired',
+      code: 'reservation_expired',
+      reservation_id: reservationId,
+    });
 
     expect(await ctx.service.getAccount(id)).toMatchObject({
       balance: 100,
@@ -106,17 +114,25 @@ describe('reservation expiry', () => {
       held: 0,
     });
 
-    const afterSweep = await post(
+    const afterSweep = await release(
       ctx.app,
-      `/reservations/${reservationId}/release`,
-      undefined,
+      reservationId,
     );
 
     expect(afterSweep.status).toBe(409);
 
-    expect(afterSweep.body.error).toMatchObject({
+    expect(problemOf(afterSweep)).toMatchObject({
       code: 'invalid_transition',
-      details: { from: 'expired' },
+      from: 'expired',
+    });
+
+    expect((await get(
+      ctx.app,
+      `/v1/reservations/${reservationId}`,
+    )).body).toMatchObject({
+      status: 'expired',
+      captured_amount: null,
+      released_amount: 60,
     });
   });
 
@@ -138,16 +154,15 @@ describe('reservation expiry', () => {
       10,
     );
 
-    await post(
+    await capture(
       ctx.app,
-      `/reservations/${captured}/capture`,
-      { amount: 30 },
+      captured,
+      30,
     );
 
-    await post(
+    await release(
       ctx.app,
-      `/reservations/${released}/release`,
-      undefined,
+      released,
     );
 
     ctx.clock.advanceSeconds(11);

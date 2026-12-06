@@ -21,14 +21,18 @@ their views and the errors they throw. Use a fixed `t0` and an `at(seconds)` hel
 
 ## Integration tests (`test/integration/`)
 
-- `const ctx = createTestContext();` per file; `afterEach(() => expectLedgerConsistent(ctx.pool))`;
-  `afterAll(() => ctx.close())`.
+- `const ctx = createTestContext();` per file; an `afterEach` that awaits
+  `expectLedgerConsistent(ctx.pool)` and calls `expectContractKept()` (every response matches the
+  OpenAPI document); `afterAll(() => ctx.close())`.
 - Fresh state per test: `fundedAccount(ctx.app, amount)`, `newAccountId()`, `newKey()`.
-- Go through HTTP with `post(app, url, body, key)`; assert on `status`, `body`, `raw` (byte
-  comparison for replays) and `replayed`.
+- Go through HTTP with `post(app, url, body, key)`, `patch(...)`, `get(app, url, headers)`, and
+  the transitions with `capture(app, id, amount, key)` and `release(app, id, key)`; place a
+  reservation with `reservationOn(app, accountId, amount)`. Assert on `status`, `body` (snake_case),
+  `headers`, `raw` (byte comparison for replays) and `replayed`; read an error with `problemOf`.
 - Move time with `ctx.clock.advanceSeconds(n)`, then `ctx.service.expireDue()`. Never sleep.
 - Races: fire with `Promise.all`; to guarantee overlap, use a second context built with
-  `slowAccountLocks(50)`.
+  `slowAccountLocks(50)`; for a request in flight, also pass `{ claimTimeoutMs }` to
+  `createTestContext`.
 - Faults: `interceptTransactions((tx) => ({ ledger: { append: ... } }))` to fail or delay one step.
 - Count rows with `countRows(pool, sql, params)` to prove "one effect".
 

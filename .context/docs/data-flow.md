@@ -12,15 +12,23 @@ scaffoldVersion: "2.0.0"
 
 ## A write (credit, reserve, capture, release)
 
+Credit is `POST /v1/accounts/{id}/credits`, reserve is `POST /v1/reservations`, and capture and
+release are the two transitions of `PATCH /v1/reservations/{id}` (`{ "status": "captured",
+"captured_amount": n }` or `{ "status": "released" }`), dispatched by `status` to
+`LedgerService.capture` or `LedgerService.release`.
+
 ```
 HTTP request
-  -> src/http/app.ts        Idempotency-Key header and body validated (zod); 400 on failure, nothing stored
+  -> src/http/app.ts        Accept (406), Content-Type (415), Idempotency-Key (400 missing or malformed),
+                            path and snake_case body validated (zod, 422 with JSON Pointers); nothing stored
+                            the body is mapped to the camelCase input of the service
   -> LedgerService.<op>     input normalized: Money.positive(amount), ttl checked; invalid input throws, nothing stored
   -> idempotent()           BEGIN
-                            INSERT idempotency_keys ... ON CONFLICT DO NOTHING
+                            INSERT idempotency_keys ... ON CONFLICT DO NOTHING   (lock_timeout = claimTimeoutMs)
+                              still held by a running request after the timeout -> 409 request_in_flight, Retry-After
                               conflict: SELECT the stored record
                                 same fingerprint      -> replay the stored outcome (Idempotent-Replayed: true)
-                                different fingerprint -> 409 idempotency_key_conflict
+                                different fingerprint -> 422 idempotency_key_reused
                               claimed:
                                 SAVEPOINT
                                 SELECT ... FROM accounts FOR UPDATE      (then the reservation, FOR UPDATE)
@@ -28,7 +36,9 @@ HTTP request
                                 UPDATE accounts / reservations, INSERT ledger_entries
                                 UPDATE idempotency_keys SET outcome
                             COMMIT
-  -> reply()                outcome -> status code + body; the same outcome always gives the same response
+  -> sendExecution()        outcome -> status code + snake_case resource (the account, or the reservation
+                            with Location on 201), or a problem details document; the same outcome
+                            always gives the same response, except the problem's request_id
 ```
 
 Any error that is not a `LedgerError` (a lost connection, a bug) rolls back everything, key
@@ -36,8 +46,16 @@ included, and becomes a `500 internal_error`; the client can retry with the same
 
 ## A read
 
-`GET /accounts/{id}` reads the account row without a lock and returns `balance`, `held` and
-`available`. It is not idempotency-keyed: reads have no effect to protect.
+`GET /v1/accounts/{id}` and `GET /v1/reservations/{id}` read one row without a lock. The response
+carries an `ETag` (a hash of the body) and `Cache-Control: private, no-cache`; an `If-None-Match`
+naming it is answered `304` with no body. Reads are not idempotency-keyed: they have no effect to
+protect.
+
+## The probes
+
+`GET /health/live` answers as long as the process does. `GET /health/ready` opens and commits an
+empty transaction (`LedgerService.checkDatabase`); when PostgreSQL does not answer it is a
+`503 service_unavailable` with `Retry-After`.
 
 ## The expiry sweep
 

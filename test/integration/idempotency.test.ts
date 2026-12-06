@@ -1,13 +1,19 @@
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { expectContractKept } from './contract.js';
 import {
+  capture,
   countRows,
   createTestContext,
   expectLedgerConsistent,
   fundedAccount,
+  type HttpResult,
   interceptTransactions,
   newAccountId,
   newKey,
   post,
+  problemOf,
+  release,
+  reservationOn,
   slowAccountLocks,
 } from './helpers.js';
 
@@ -19,7 +25,17 @@ const slow = createTestContext(slowAccountLocks(50));
 
 afterEach(async () => {
   await expectLedgerConsistent(ctx.pool);
+  expectContractKept();
 });
+
+/** A problem body without its request_id, which names the request that answered, replay or not. */
+const withoutRequestId = (result: HttpResult): Record<string, unknown> => {
+  const problem: Record<string, unknown> = { ...problemOf(result) };
+
+  delete problem.request_id;
+
+  return problem;
+};
 
 afterAll(async () => {
   await Promise.all([
@@ -49,21 +65,21 @@ describe('Idempotency-Key', () => {
 
     const first = await post(
       ctx.app,
-      `/accounts/${id}/credits`,
+      `/v1/accounts/${id}/credits`,
       { amount: 500 },
       key,
     );
 
     const second = await post(
       ctx.app,
-      `/accounts/${id}/credits`,
+      `/v1/accounts/${id}/credits`,
       { amount: 500 },
       key,
     );
 
     const third = await post(
       ctx.app,
-      `/accounts/${id}/credits`,
+      `/v1/accounts/${id}/credits`,
       { amount: 500 },
       key,
     );
@@ -97,9 +113,9 @@ describe('Idempotency-Key', () => {
         { length: 25 },
         () => post(
           slow.app,
-          '/reservations',
+          '/v1/reservations',
           {
-            accountId: id,
+            account_id: id,
             amount: 100,
           },
           key,
@@ -120,31 +136,27 @@ describe('Idempotency-Key', () => {
     });
   });
 
-  it('a capture retried in parallel debits once', async () => {
+  it('a PATCH capture retried in parallel debits once', async () => {
     const id = await fundedAccount(
       ctx.app,
       1000,
     );
 
-    const reserved = await post(
+    const reservationId = await reservationOn(
       ctx.app,
-      '/reservations',
-      {
-        accountId: id,
-        amount: 400,
-      },
+      id,
+      400,
     );
 
-    const reservationId = (reserved.body.reservation as { id: string }).id;
     const key = newKey();
 
     const responses = await Promise.all(
       Array.from(
         { length: 10 },
-        () => post(
+        () => capture(
           slow.app,
-          `/reservations/${reservationId}/capture`,
-          { amount: 250 },
+          reservationId,
+          250,
           key,
         ),
       ),
@@ -161,7 +173,7 @@ describe('Idempotency-Key', () => {
     });
   });
 
-  it('the same key with a different payload is a 409 and changes nothing', async () => {
+  it('the same key with a different payload is a 422 idempotency_key_reused and changes nothing', async () => {
     const id = await fundedAccount(
       ctx.app,
       1000,
@@ -171,9 +183,9 @@ describe('Idempotency-Key', () => {
 
     await post(
       ctx.app,
-      '/reservations',
+      '/v1/reservations',
       {
-        accountId: id,
+        account_id: id,
         amount: 100,
       },
       key,
@@ -181,26 +193,27 @@ describe('Idempotency-Key', () => {
 
     const conflict = await post(
       ctx.app,
-      '/reservations',
+      '/v1/reservations',
       {
-        accountId: id,
+        account_id: id,
         amount: 101,
       },
       key,
     );
 
-    expect(conflict.status).toBe(409);
+    expect(conflict.status).toBe(422);
 
-    expect(conflict.body.error).toMatchObject({
-      code: 'idempotency_key_conflict',
-      details: { key },
+    expect(problemOf(conflict)).toMatchObject({
+      type: '/problems/idempotency-key-reused',
+      code: 'idempotency_key_reused',
+      key,
     });
 
     expect(await reservationsOf(id)).toBe(1);
     expect(await ctx.service.getAccount(id)).toMatchObject({ held: 100 });
   });
 
-  it('the same key on another endpoint is a 409', async () => {
+  it('the same key on another endpoint is a 422', async () => {
     const id = await fundedAccount(
       ctx.app,
       1000,
@@ -210,22 +223,22 @@ describe('Idempotency-Key', () => {
 
     await post(
       ctx.app,
-      `/accounts/${id}/credits`,
+      `/v1/accounts/${id}/credits`,
       { amount: 100 },
       key,
     );
 
     const conflict = await post(
       ctx.app,
-      '/reservations',
+      '/v1/reservations',
       {
-        accountId: id,
+        account_id: id,
         amount: 100,
       },
       key,
     );
 
-    expect(conflict.status).toBe(409);
+    expect(conflict.status).toBe(422);
     expect(await reservationsOf(id)).toBe(0);
   });
 
@@ -239,41 +252,41 @@ describe('Idempotency-Key', () => {
 
     const refused = await post(
       ctx.app,
-      '/reservations',
+      '/v1/reservations',
       {
-        accountId: id,
+        account_id: id,
         amount: 150,
       },
       key,
     );
 
-    expect(refused.status).toBe(422);
+    expect(refused.status).toBe(402);
 
     await post(
       ctx.app,
-      `/accounts/${id}/credits`,
+      `/v1/accounts/${id}/credits`,
       { amount: 100 },
     );
 
     const retried = await post(
       ctx.app,
-      '/reservations',
+      '/v1/reservations',
       {
-        accountId: id,
+        account_id: id,
         amount: 150,
       },
       key,
     );
 
-    expect(retried.status).toBe(422);
+    expect(retried.status).toBe(402);
     expect(retried.replayed).toBe(true);
-    expect(retried.raw).toBe(refused.raw);
+    expect(withoutRequestId(retried)).toEqual(withoutRequestId(refused));
 
     const fresh = await post(
       ctx.app,
-      '/reservations',
+      '/v1/reservations',
       {
-        accountId: id,
+        account_id: id,
         amount: 150,
       },
     );
@@ -308,12 +321,21 @@ describe('Idempotency-Key', () => {
 
       const crashed = await post(
         flaky.app,
-        `/accounts/${id}/credits`,
+        `/v1/accounts/${id}/credits`,
         { amount: 300 },
         key,
       );
 
       expect(crashed.status).toBe(500);
+
+      expect(problemOf(crashed)).toEqual({
+        type: '/problems/internal-error',
+        title: 'Internal error',
+        status: 500,
+        detail: 'internal error',
+        code: 'internal_error',
+        request_id: crashed.headers['x-request-id'],
+      });
 
       expect(await countRows(
         ctx.pool,
@@ -329,7 +351,7 @@ describe('Idempotency-Key', () => {
 
       const retried = await post(
         flaky.app,
-        `/accounts/${id}/credits`,
+        `/v1/accounts/${id}/credits`,
         { amount: 300 },
         key,
       );
@@ -339,6 +361,167 @@ describe('Idempotency-Key', () => {
       expect(await entriesOf(id)).toBe(1);
     } finally {
       await flaky.close();
+    }
+  });
+
+  it('a retried PATCH replays the reservation it first answered, with Idempotent-Replayed', async () => {
+    const id = await fundedAccount(
+      ctx.app,
+      1000,
+    );
+
+    const captured = await reservationOn(
+      ctx.app,
+      id,
+      300,
+    );
+
+    const released = await reservationOn(
+      ctx.app,
+      id,
+      200,
+    );
+
+    const captureKey = newKey();
+    const releaseKey = newKey();
+
+    const firstCapture = await capture(
+      ctx.app,
+      captured,
+      120,
+      captureKey,
+    );
+
+    const firstRelease = await release(
+      ctx.app,
+      released,
+      releaseKey,
+    );
+
+    const retriedCapture = await capture(
+      ctx.app,
+      captured,
+      120,
+      captureKey,
+    );
+
+    const retriedRelease = await release(
+      ctx.app,
+      released,
+      releaseKey,
+    );
+
+    expect(retriedCapture.status).toBe(200);
+    expect(retriedCapture.replayed).toBe(true);
+    expect(retriedCapture.raw).toBe(firstCapture.raw);
+    expect(retriedRelease.status).toBe(200);
+    expect(retriedRelease.replayed).toBe(true);
+    expect(retriedRelease.raw).toBe(firstRelease.raw);
+    expect(await entriesOf(id)).toBe(2);
+
+    expect(await ctx.service.getAccount(id)).toEqual({
+      id,
+      balance: 880,
+      held: 0,
+      available: 880,
+    });
+
+    const otherAmount = await capture(
+      ctx.app,
+      captured,
+      121,
+      captureKey,
+    );
+
+    expect(otherAmount.status).toBe(422);
+    expect(problemOf(otherAmount).code).toBe('idempotency_key_reused');
+  });
+
+  it('a replayed reservation keeps its Location', async () => {
+    const id = await fundedAccount(
+      ctx.app,
+      100,
+    );
+
+    const key = newKey();
+
+    const body = {
+      account_id: id,
+      amount: 10,
+    };
+
+    const first = await post(
+      ctx.app,
+      '/v1/reservations',
+      body,
+      key,
+    );
+
+    const retried = await post(
+      ctx.app,
+      '/v1/reservations',
+      body,
+      key,
+    );
+
+    expect(retried.replayed).toBe(true);
+    expect(retried.headers.location).toBe(first.headers.location);
+    expect(retried.raw).toBe(first.raw);
+  });
+
+  it('a duplicate that outwaits the claim timeout is a 409 with Retry-After, and its retry replays', async () => {
+    // The original holds the account for 300 ms; a duplicate waits at most 50 ms for its key.
+    const impatient = createTestContext(
+      slowAccountLocks(300),
+      { claimTimeoutMs: 50 },
+    );
+
+    try {
+      const id = newAccountId();
+      const key = newKey();
+
+      const original = post(
+        impatient.app,
+        `/v1/accounts/${id}/credits`,
+        { amount: 70 },
+        key,
+      );
+
+      await new Promise((resolve) => setTimeout(
+        resolve,
+        100,
+      ));
+
+      const duplicate = await post(
+        impatient.app,
+        `/v1/accounts/${id}/credits`,
+        { amount: 70 },
+        key,
+      );
+
+      expect(duplicate.status).toBe(409);
+      expect(duplicate.headers['retry-after']).toBe('1');
+
+      expect(problemOf(duplicate)).toMatchObject({
+        type: '/problems/request-in-flight',
+        code: 'request_in_flight',
+        key,
+      });
+
+      expect((await original).status).toBe(201);
+
+      const retried = await post(
+        impatient.app,
+        `/v1/accounts/${id}/credits`,
+        { amount: 70 },
+        key,
+      );
+
+      expect(retried.status).toBe(201);
+      expect(retried.replayed).toBe(true);
+      expect(await entriesOf(id)).toBe(1);
+    } finally {
+      await impatient.close();
     }
   });
 });

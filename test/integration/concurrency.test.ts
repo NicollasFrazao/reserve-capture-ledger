@@ -1,10 +1,21 @@
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { countRows, createTestContext, expectLedgerConsistent, fundedAccount, newKey, post } from './helpers.js';
+import { expectContractKept } from './contract.js';
+import {
+  capture,
+  countRows,
+  createTestContext,
+  expectLedgerConsistent,
+  fundedAccount,
+  post,
+  problemOf,
+  release,
+} from './helpers.js';
 
 const ctx = createTestContext();
 
 afterEach(async () => {
   await expectLedgerConsistent(ctx.pool);
+  expectContractKept();
 });
 
 afterAll(async () => {
@@ -23,9 +34,9 @@ describe('concurrent writes to one account', () => {
         { length: 50 },
         () => post(
           ctx.app,
-          '/reservations',
+          '/v1/reservations',
           {
-            accountId: id,
+            account_id: id,
             amount: 10,
           },
         ),
@@ -34,7 +45,7 @@ describe('concurrent writes to one account', () => {
 
     const statuses = responses.map((response) => response.status);
     expect(statuses.filter((status) => status === 201)).toHaveLength(23);
-    expect(statuses.filter((status) => status === 422)).toHaveLength(27);
+    expect(statuses.filter((status) => status === 402)).toHaveLength(27);
 
     expect(await ctx.service.getAccount(id)).toEqual({
       id,
@@ -67,9 +78,9 @@ describe('concurrent writes to one account', () => {
     const responses = await Promise.all(
       amounts.map((amount) => post(
         ctx.app,
-        '/reservations',
+        '/v1/reservations',
         {
-          accountId: id,
+          account_id: id,
           amount,
         },
       )),
@@ -81,7 +92,7 @@ describe('concurrent writes to one account', () => {
         (
           sum,
           response,
-        ) => sum + (response.body.reservation as { amount: number }).amount,
+        ) => sum + (response.body.amount as number),
         0,
       );
 
@@ -90,17 +101,14 @@ describe('concurrent writes to one account', () => {
     expect(account.held).toBeLessThanOrEqual(1000);
 
     // Every refusal was a real one: at the time, the amount did not fit.
-    for (const refused of responses.filter((response) => response.status === 422)) {
+    for (const refused of responses.filter((response) => response.status === 402)) {
       const {
         requested,
         available,
-      } = (refused.body.error as {
-        details: {
-          requested: number;
-          available: number;
-        };
-      })
-        .details;
+      } = problemOf(refused) as unknown as {
+        requested: number;
+        available: number;
+      };
 
       expect(requested).toBeGreaterThan(available);
     }
@@ -115,34 +123,33 @@ describe('concurrent writes to one account', () => {
     for (let round = 0; round < 10; round += 1) {
       const reserved = await post(
         ctx.app,
-        '/reservations',
+        '/v1/reservations',
         {
-          accountId: id,
+          account_id: id,
           amount: 10,
         },
       );
 
-      const reservationId = (reserved.body.reservation as { id: string }).id;
+      const reservationId = reserved.body.id as string;
 
       const [
-        capture,
-        release,
+        captured,
+        released,
       ] = await Promise.all([
-        post(
+        capture(
           ctx.app,
-          `/reservations/${reservationId}/capture`,
-          { amount: 10 },
+          reservationId,
+          10,
         ),
-        post(
+        release(
           ctx.app,
-          `/reservations/${reservationId}/release`,
-          undefined,
+          reservationId,
         ),
       ]);
 
       const statuses = [
-        capture.status,
-        release.status,
+        captured.status,
+        released.status,
       ].sort((
         left,
         right,
@@ -174,7 +181,7 @@ describe('concurrent writes to one account', () => {
           if (index % 3 === 0) {
             await post(
               ctx.app,
-              `/accounts/${id}/credits`,
+              `/v1/accounts/${id}/credits`,
               { amount: 25 },
             );
 
@@ -183,9 +190,9 @@ describe('concurrent writes to one account', () => {
 
           const reserved = await post(
             ctx.app,
-            '/reservations',
+            '/v1/reservations',
             {
-              accountId: id,
+              account_id: id,
               amount: 40,
             },
           );
@@ -194,20 +201,18 @@ describe('concurrent writes to one account', () => {
             return;
           }
 
-          const reservationId = (reserved.body.reservation as { id: string }).id;
+          const reservationId = reserved.body.id as string;
 
           if (index % 3 === 1) {
-            await post(
+            await capture(
               ctx.app,
-              `/reservations/${reservationId}/capture`,
-              { amount: 15 },
-              newKey(),
+              reservationId,
+              15,
             );
           } else {
-            await post(
+            await release(
               ctx.app,
-              `/reservations/${reservationId}/release`,
-              undefined,
+              reservationId,
             );
           }
         },

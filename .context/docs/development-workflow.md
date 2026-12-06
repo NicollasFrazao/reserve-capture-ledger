@@ -50,11 +50,12 @@ Before committing, the full gate in [development-conventions.md](development-con
    request (`operation` plus normalized parameters) and runs its work through `this.idempotent`.
    Lock the account before the reservation.
 3. Persistence: a port method in `ports.ts` and its `Pg*Repository` implementation, if needed.
-4. HTTP: a route in `src/http/app.ts` with a zod schema and the `Idempotency-Key`; add new error
-   codes to `STATUS_BY_CODE`.
-5. Integration tests: the happy path, the replay, the conflict, and the race if the operation
-   touches money. Every file ends with `expectLedgerConsistent`.
-6. README: the endpoint and any new error code.
+4. HTTP: a route in `src/http/app.ts` that follows [api-conventions.md](api-conventions.md), with
+   its snake_case zod schema in `src/http/schemas.ts` and the `Idempotency-Key`; its operation in
+   `src/http/openapi.ts`; new error codes in `PROBLEMS` (`src/http/problems.ts`).
+5. Integration tests: the happy path, the replay, the reused key, and the race if the operation
+   touches money. Every file ends with `expectLedgerConsistent` and `expectContractKept`.
+6. README: the endpoint, with an example, and any new error code.
 
 ## Recipe: a schema change
 

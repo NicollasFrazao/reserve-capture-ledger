@@ -35,9 +35,11 @@ Node.js 22, TypeScript 5.9 (strict), Fastify 5, zod 4, `pg` 8 (no ORM), PostgreS
 
 ## Interfaces
 
-HTTP only: `POST /accounts/{id}/credits`, `GET /accounts/{id}`, `POST /reservations`,
-`POST /reservations/{id}/capture`, `POST /reservations/{id}/release`. The contract, with examples
-and the error table, is in the repository `README.md`.
+HTTP only, under `/v1`, following [api-conventions.md](api-conventions.md):
+`POST /v1/accounts/{id}/credits`, `GET /v1/accounts/{id}`, `POST /v1/reservations`,
+`GET /v1/reservations/{id}` and `PATCH /v1/reservations/{id}` (capture or release). The OpenAPI
+document is served at `/v1/openapi.json`; the probes are `GET /health/live` and
+`GET /health/ready`. Examples and the error table are in the repository `README.md`.
 
 ## Out of scope
 

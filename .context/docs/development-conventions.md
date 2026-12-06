@@ -20,7 +20,7 @@ anything prompting it, written as commands.
 `docker compose up -d --wait` first):
 
 ```bash
-npm run lint                # ESLint, --max-warnings 0
+npm run lint                # ESLint, --max-warnings 0, then the OpenAPI lint
 npm run typecheck           # tsc --noEmit, strict
 npm run check:architecture  # dependency-cruiser layer rules
 npm run check:unused        # knip: unused files, exports, types, dependencies
@@ -52,8 +52,11 @@ Enforced by `npm run check:architecture` (`.dependency-cruiser.cjs`). See
   composition root, which is the only module that reads the environment (through `loadConfig`).
 - No import cycles, type-only ones included. No module that nothing imports (entry points excepted).
 - Business failures are `LedgerError` subclasses with a stable snake_case `code`. Adding one means
-  adding its HTTP status to `STATUS_BY_CODE` in `src/http/app.ts` and its row to the README's error
-  table; an unmapped code is a 500.
+  adding its status and title to `PROBLEMS` in `src/http/problems.ts`, listing it in the problems of
+  its routes in `src/http/openapi.ts`, and adding its row to the README's error table; an unmapped
+  code is a 500.
+- Every route follows [api-conventions.md](api-conventions.md); one that cannot records why in an
+  ADR linked from its OpenAPI description.
 
 ## Invariants you must not break
 
@@ -189,8 +192,8 @@ updates:
 
 | Change | Update |
 | --- | --- |
-| New or changed endpoint, request or response shape | `README.md` (API section); [data-flow.md](data-flow.md) if the path through the layers changes |
-| New `LedgerError` code | `STATUS_BY_CODE` in `src/http/app.ts` and the README's error table |
+| New or changed endpoint, request or response shape | The zod schema and the operation in `src/http/openapi.ts`; `README.md` (API section); [data-flow.md](data-flow.md) if the path through the layers changes |
+| New `LedgerError` code | `PROBLEMS` in `src/http/problems.ts`, the route's problems in `src/http/openapi.ts`, and the README's error table |
 | New operation on `LedgerService` | [data-flow.md](data-flow.md); [architecture.md](architecture.md) if it takes locks |
 | New migration, constraint or trigger | [architecture.md](architecture.md) ("Invariants"); a raw-SQL test in `invariants.test.ts` |
 | Change to locks, lock order or the idempotency flow | [architecture.md](architecture.md) ("Concurrency"); a decision record if it reverses one |

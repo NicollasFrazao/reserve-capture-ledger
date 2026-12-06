@@ -19,7 +19,7 @@ The context base is `.context/docs/`, `.context/agents/` and `.context/skills/`.
    [development-conventions.md](../../docs/development-conventions.md#documentation-moves-with-the-code):
    each kind of change names the document it updates. Check the facts the guides state against the
    code, not against memory: npm scripts in `package.json`, layer rules in `.dependency-cruiser.cjs`,
-   error codes in `STATUS_BY_CODE` (`src/http/app.ts`), test helpers in
+   error codes in `PROBLEMS` (`src/http/problems.ts`), test helpers in
    `test/integration/helpers.ts`, migrations in `migrations/`, CI jobs in `.github/workflows/ci.yml`.
 2. **Edit the source, never a copy.** Fix the guide, playbook or skill in `.context/`. Keep every
    project-specific line that is still true; remove what is no longer true rather than marking it.

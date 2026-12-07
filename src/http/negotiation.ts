@@ -19,7 +19,7 @@ const ETAG_LENGTH = 27;
 /** A request id the caller may choose: visible, log-safe characters only. */
 const REQUEST_ID_PATTERN = /^[\w.:-]{1,128}$/;
 
-/** The media type of a `Content-Type` header, lowercase and without parameters; undefined when absent. */
+/** Extracts the media type of a `Content-Type` header, lowercase and without parameters; undefined when absent. */
 export function mediaTypeOf(contentType: string | undefined): string | undefined {
   return contentType?.split(';')[0]?.trim().toLowerCase();
 }
@@ -63,7 +63,7 @@ export function acceptsJson(accept: string | undefined): boolean {
   });
 }
 
-/** A strong entity tag over a serialized body. */
+/** Computes a strong entity tag over a serialized body. */
 export function entityTag(body: string): string {
   const digest = createHash('sha256').update(body).digest('base64url');
 
@@ -95,7 +95,7 @@ export function matchesNoneMatch(
   });
 }
 
-/** The caller's `X-Request-Id` when it is valid, a new UUID otherwise. */
+/** Returns the caller's `X-Request-Id` when it is valid, a new UUID otherwise. */
 export function requestIdFrom(header: string | string[] | undefined): string {
   return typeof header === 'string' && REQUEST_ID_PATTERN.test(header) ? header : randomUUID();
 }

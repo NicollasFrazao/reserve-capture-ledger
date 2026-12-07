@@ -24,7 +24,7 @@ export interface TransactionRunnerOptions {
  * `Number.MAX_SAFE_INTEGER`. Amounts here never do, so they are parsed into
  * numbers, and a value that would lose precision fails loudly instead.
  *
- * @throws {@link RangeError} when the value is outside the safe integer range.
+ * @throws {@link RangeError} When the value is outside the safe integer range.
  */
 function parseInt8(value: string): number {
   const parsed = Number(value);
@@ -131,6 +131,8 @@ export class PgTransactionRunner implements TransactionRunner {
   private readonly options: TransactionRunnerOptions;
 
   /**
+   * Prepares a runner that checks connections out of `pool` for each transaction.
+   *
    * @param pool - Where connections are checked out from.
    * @param options - Overrides of the default claim timeout.
    */
@@ -147,7 +149,7 @@ export class PgTransactionRunner implements TransactionRunner {
   /**
    * Runs `work` between BEGIN and COMMIT, and rolls back if it throws.
    *
-   * @throws whatever `work` throws, after the rollback.
+   * @throws Whatever `work` throws, after the rollback.
    */
   async transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();

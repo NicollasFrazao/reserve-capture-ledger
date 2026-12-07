@@ -151,9 +151,9 @@ export class Reservation {
    * A reservation past its expiry can no longer be captured, even if the
    * sweep has not reached it yet.
    *
-   * @throws {@link InvalidTransition} when the reservation is already final.
-   * @throws {@link ReservationExpired} when the expiry time has passed.
-   * @throws {@link CaptureExceedsReservation} when `amount` is more than was reserved.
+   * @throws {@link InvalidTransition} When the reservation is already final.
+   * @throws {@link ReservationExpired} When the expiry time has passed.
+   * @throws {@link CaptureExceedsReservation} When `amount` is more than was reserved.
    */
   capture(
     amount: Money,
@@ -185,9 +185,9 @@ export class Reservation {
   }
 
   /**
-   * Cancels the hold. Allowed until the reservation is final, even past its expiry time.
+   * Cancels the hold, which is allowed until the reservation is final, even past its expiry time.
    *
-   * @throws {@link InvalidTransition} when the reservation is already final.
+   * @throws {@link InvalidTransition} When the reservation is already final.
    */
   release(now: Date): void {
     this.assertCanMoveTo('released');
@@ -202,8 +202,8 @@ export class Reservation {
   /**
    * Marks the reservation expired; called by the sweep once its time has passed.
    *
-   * @throws {@link InvalidTransition} when the reservation is already final.
-   * @throws {@link RangeError} when the expiry time has not passed, which would be a bug in the sweep.
+   * @throws {@link InvalidTransition} When the reservation is already final.
+   * @throws {@link RangeError} When the expiry time has not passed, which would be a bug in the sweep.
    */
   expire(now: Date): void {
     this.assertCanMoveTo('expired');

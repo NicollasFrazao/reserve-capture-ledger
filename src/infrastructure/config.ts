@@ -12,7 +12,7 @@ export interface Config {
 /**
  * Reads the settings from `env`, falling back to the local docker compose defaults.
  *
- * @throws {@link RangeError} when a numeric setting is not a positive integer.
+ * @throws {@link RangeError} When a numeric setting is not a positive integer.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {

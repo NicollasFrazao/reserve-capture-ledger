@@ -59,6 +59,8 @@ const RETRYABLE: ReadonlySet<string> = new Set<ProblemCode>([
 /** A request the HTTP layer refuses before it reaches the service. */
 class HttpProblem extends Error {
   /**
+   * Builds the problem a route answers with instead of calling the service.
+   *
    * @param code - The problem code; its status comes from the catalog.
    * @param detail - What is wrong with this request.
    * @param errors - The invalid fields, for a validation failure.
@@ -106,7 +108,7 @@ function problemBody(
   };
 }
 
-/** The problem of an error Fastify raised itself: unreadable JSON, a body too large, an unknown media type. */
+/** Builds the problem of an error Fastify raised itself: unreadable JSON, a body too large, an unknown media type. */
 function fastifyProblem(error: FastifyError): ErrorBody | undefined {
   if (
     typeof error.statusCode !== 'number'
@@ -276,7 +278,7 @@ interface Success {
   location?: string;
 }
 
-/** Writes an execution. The same outcome always produces the same response. */
+/** Writes an execution, so that the same outcome always produces the same response. */
 function sendExecution<T>(
   request: FastifyRequest,
   reply: FastifyReply,
@@ -574,7 +576,7 @@ function routeOperational(
 }
 
 /**
- * The methods a concrete path is served with, sorted; empty when no route matches the path.
+ * Lists the methods a concrete path is served with, sorted; empty when no route matches the path.
  *
  * @param app - The instance whose router is asked.
  * @param methods - Every method a route was registered with, so a new route needs no list kept by hand.

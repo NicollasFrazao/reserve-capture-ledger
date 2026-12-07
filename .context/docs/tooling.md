@@ -33,13 +33,17 @@ scaffoldVersion: "2.0.0"
   `no-variable-usage-before-declaration`. Unused and dead code from `recommended`: `no-unused-vars`,
   `unused-import`, `no-dead-store`, `no-redundant-jump`, `no-identical-functions`,
   `no-unused-collection`, `no-redundant-assignments`, `no-small-switch`, `no-useless-catch`,
-  `no-ignored-return`, `no-all-duplicated-branches`, `todo-tag`, `fixme-tag`.
-- `eslint-plugin-jsdoc` (`recommended-typescript-error`, `require-jsdoc` on exports, `require-throws`,
-  tag order, one blank line after the summary).
+  `no-ignored-return`, `no-all-duplicated-branches`. `todo-tag` and `fixme-tag` are off: they reject
+  a `TODO` even when it names its issue, which `local/todo-with-issue` requires instead.
+- `eslint-plugin-jsdoc` (`recommended-typescript-error`, `require-jsdoc` on exports and public
+  methods and constructors, `require-description` and `require-description-complete-sentence` (one
+  complete sentence per summary and tag description), `informative-docs` (a summary that only repeats
+  the name), `require-throws`, tag order with `@deprecated` last, one blank line after the summary).
 - `@stylistic`: indentation, quotes, semicolons, trailing commas, line length 120, one statement
   per line, blank lines around multi-line blocks.
 - Local rules in `eslint-rules/`, each with RuleTester tests: `one-per-line`,
-  `multiline-if-condition`, `block-multiline`, `jsdoc-tag-spacing`.
+  `multiline-if-condition`, `block-multiline`, `jsdoc-tag-spacing`, `todo-with-issue` (a `TODO` or
+  `FIXME` reads `TODO(#N): ...`; also on the `.js` / `.mjs` tooling).
 - Core: `max-depth` 3, `@typescript-eslint/max-params` 4, `id-length` 2, `curly`, `eqeqeq`,
   `@typescript-eslint/no-magic-numbers` (off in tests).
 

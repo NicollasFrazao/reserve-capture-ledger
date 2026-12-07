@@ -42,7 +42,7 @@ export interface TestContext {
  * file asserts the result with `expectContractKept`.
  *
  * @param wrapRunner - Optionally decorates the transaction runner, to inject failures or delays.
- * @param runnerOptions - Overrides of the transaction runner's options, e.g. a short claim timeout.
+ * @param runnerOptions - Overrides of the transaction runner's options, such as a short claim timeout.
  */
 export function createTestContext(
   wrapRunner?: (runner: TransactionRunner) => TransactionRunner,
@@ -83,8 +83,8 @@ export function createTestContext(
 }
 
 /**
- * Wraps a runner so a test can replace parts of every transaction, e.g. to
- * inject a failure or slow a step down and widen a race window.
+ * Wraps a runner so a test can replace parts of every transaction, for
+ * instance to inject a failure or slow a step down and widen a race window.
  */
 export function interceptTransactions(
   override: (tx: Transaction) => Partial<Transaction>,
@@ -123,10 +123,10 @@ export const slowAccountLocks = (delayMilliseconds: number): ((runner: Transacti
     },
   }));
 
-/** A fresh account id, so tests never share an account. */
+/** Generates a fresh account id, so tests never share an account. */
 export const newAccountId = (): string => `acct-${randomUUID()}`;
 
-/** A fresh Idempotency-Key. */
+/** Generates a fresh Idempotency-Key. */
 export const newKey = (): string => randomUUID();
 
 /** What {@link post}, {@link patch} and {@link get} return. */
@@ -345,7 +345,7 @@ export async function countRows(
 }
 
 /**
- * The ledger invariant, checked against the whole database: every
+ * Checks the ledger invariant against the whole database: every
  * account's balance equals the sum of its ledger entries, its held amount
  * equals the sum of its active reservations, and its last entry's
  * balance_after is its balance.

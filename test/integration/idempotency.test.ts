@@ -28,7 +28,7 @@ afterEach(async () => {
   expectContractKept();
 });
 
-/** A problem body without its request_id, which names the request that answered, replay or not. */
+/** Drops the request_id of a problem body, since it names the request that answered, replay or not. */
 const withoutRequestId = (result: HttpResult): Record<string, unknown> => {
   const problem: Record<string, unknown> = { ...problemOf(result) };
 

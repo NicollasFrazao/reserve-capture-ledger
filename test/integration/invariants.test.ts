@@ -22,7 +22,7 @@ afterAll(async () => {
   await ctx.close();
 });
 
-/** Small seeded PRNG (mulberry32), so a failing run can be replayed. */
+/** Creates a small seeded PRNG (mulberry32), so a failing run can be replayed. */
 function random(seed: number): () => number {
   let state = seed >>> 0;
 

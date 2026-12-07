@@ -106,6 +106,8 @@ export class LedgerService {
   private readonly options: LedgerServiceOptions;
 
   /**
+   * Prepares the service over a transaction runner, with the real clock unless a test passes one.
+   *
    * @param db - Opens the transactions every operation runs in.
    * @param clock - The current time; a fake one in tests.
    * @param options - Overrides of the default and maximum reservation lifetime.
@@ -124,7 +126,7 @@ export class LedgerService {
   /**
    * Adds credits to an account, opening it on its first top-up.
    *
-   * @throws {@link InvalidAmount} when the amount is not a positive integer of minor units.
+   * @throws {@link InvalidAmount} When the amount is not a positive integer of minor units.
    */
   credit(input: CreditInput): Promise<Execution<CreditResult>> {
     const amount = Money.positive(input.amount);
@@ -171,8 +173,8 @@ export class LedgerService {
    * @remarks
    * Fails with an `insufficient_funds` or `account_not_found` outcome.
    *
-   * @throws {@link InvalidAmount} when the amount is not a positive integer of minor units.
-   * @throws {@link InvalidTtl} when the lifetime is outside the allowed range.
+   * @throws {@link InvalidAmount} When the amount is not a positive integer of minor units.
+   * @throws {@link InvalidTtl} When the lifetime is outside the allowed range.
    */
   reserve(input: ReserveInput): Promise<Execution<ReserveResult>> {
     const amount = Money.positive(input.amount);
@@ -222,7 +224,7 @@ export class LedgerService {
    * Fails with a `reservation_not_found`, `invalid_transition`,
    * `reservation_expired` or `capture_exceeds_reservation` outcome.
    *
-   * @throws {@link InvalidAmount} when the amount is not a positive integer of minor units.
+   * @throws {@link InvalidAmount} When the amount is not a positive integer of minor units.
    */
   capture(input: CaptureInput): Promise<Execution<CaptureResult>> {
     const amount = Money.positive(input.amount);
@@ -315,7 +317,7 @@ export class LedgerService {
   /**
    * Reads an account's balance, held and available amounts.
    *
-   * @throws {@link AccountNotFound} when no account has that id.
+   * @throws {@link AccountNotFound} When no account has that id.
    */
   async getAccount(accountId: string): Promise<AccountView> {
     const account = await this.db.transaction((tx) => tx.accounts.find(accountId));
@@ -330,7 +332,7 @@ export class LedgerService {
   /**
    * Reads a reservation.
    *
-   * @throws {@link ReservationNotFound} when no reservation has that id.
+   * @throws {@link ReservationNotFound} When no reservation has that id.
    */
   async getReservation(reservationId: string): Promise<ReservationView> {
     const reservation = await this.db.transaction((tx) => tx.reservations.find(reservationId));
@@ -349,7 +351,7 @@ export class LedgerService {
    * The readiness probe: an empty transaction is the cheapest round trip that
    * proves a pooled connection works.
    *
-   * @throws whatever the transaction runner throws when the database does not answer.
+   * @throws Whatever the transaction runner throws when the database does not answer.
    */
   async checkDatabase(): Promise<void> {
     await this.db.transaction(() => Promise.resolve());

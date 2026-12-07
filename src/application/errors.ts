@@ -4,7 +4,11 @@ import { LedgerError } from '../domain/errors.js';
 export class IdempotencyKeyReused extends LedgerError {
   readonly code = 'idempotency_key_reused';
 
-  /** @param key - The reused key. */
+  /**
+   * Builds the failure for a key that arrives again with another request.
+   *
+   * @param key - The Idempotency-Key the client sent again.
+   */
   constructor(key: string) {
     super(
       `idempotency key ${key} was already used for a different request`,
@@ -24,7 +28,11 @@ export class IdempotencyKeyReused extends LedgerError {
 export class RequestInFlight extends LedgerError {
   readonly code = 'request_in_flight';
 
-  /** @param key - The key the running request holds. */
+  /**
+   * Builds the failure for a duplicate that gave up waiting on the original request.
+   *
+   * @param key - The key the running request holds.
+   */
   constructor(key: string) {
     super(
       `a request with idempotency key ${key} is still in flight`,
@@ -38,6 +46,8 @@ export class InvalidTtl extends LedgerError {
   readonly code = 'invalid_ttl';
 
   /**
+   * Builds the failure for a time to live outside `1..max` seconds.
+   *
    * @param ttlSeconds - The rejected value.
    * @param max - The largest value allowed.
    */

@@ -150,7 +150,8 @@ function check(response: ObservedResponse): void {
   const operation = path === undefined ? undefined : document.paths[path]?.[response.method.toLowerCase()];
 
   if (operation === undefined) {
-    // No route matched: the 404 or 406 of an unknown URL is still a problem document.
+    // No route matched: the 404 or 406 of an unknown URL, and the 405 of a
+    // method a known path does not support, are still problem documents.
     validateBody(
       label,
       '#/components/schemas/Problem',

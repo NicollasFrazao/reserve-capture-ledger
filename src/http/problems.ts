@@ -9,6 +9,7 @@ export const HttpStatus = {
   badRequest: 400,
   paymentRequired: 402,
   notFound: 404,
+  methodNotAllowed: 405,
   notAcceptable: 406,
   conflict: 409,
   payloadTooLarge: 413,
@@ -67,6 +68,11 @@ export const PROBLEMS = {
     status: HttpStatus.notFound,
     title: 'Reservation not found',
     example: 'reservation ccaeadfb-8339-4644-ad09-5269cc2ff6a0 does not exist',
+  },
+  method_not_allowed: {
+    status: HttpStatus.methodNotAllowed,
+    title: 'Method not allowed',
+    example: 'PUT is not supported on /v1/reservations/ccaeadfb-8339-4644-ad09-5269cc2ff6a0; it supports GET, HEAD, PATCH',
   },
   not_acceptable: {
     status: HttpStatus.notAcceptable,

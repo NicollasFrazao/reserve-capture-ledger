@@ -533,6 +533,84 @@ describe('tracing', () => {
   });
 });
 
+describe('a known path called with a method it does not support', () => {
+  it('PUT /v1/reservations/{id} is a 405 with Allow and a problem body', async () => {
+    const id = randomUUID();
+
+    const response = await ctx.app.inject({
+      method: 'PUT',
+      url: `/v1/reservations/${id}?x=1`,
+      headers: { 'content-type': 'application/json' },
+      payload: '{"status":"released"}',
+    });
+
+    expect(response.statusCode).toBe(405);
+    expect(response.headers.allow).toBe('GET, HEAD, PATCH');
+    expect(response.headers['content-type']).toMatch(/^application\/problem\+json/);
+
+    expect(response.json()).toEqual({
+      type: '/problems/method-not-allowed',
+      title: 'Method not allowed',
+      status: 405,
+      detail: `PUT is not supported on /v1/reservations/${id}; it supports GET, HEAD, PATCH`,
+      code: 'method_not_allowed',
+      request_id: response.headers['x-request-id'],
+    });
+  });
+
+  it.each([
+    [
+      'DELETE',
+      '/v1/accounts/acct-1',
+      'GET, HEAD',
+    ],
+    [
+      'POST',
+      `/v1/reservations/${randomUUID()}`,
+      'GET, HEAD, PATCH',
+    ],
+    [
+      'GET',
+      '/v1/reservations',
+      'POST',
+    ],
+    [
+      'GET',
+      '/v1/accounts/acct-1/credits',
+      'POST',
+    ],
+    [
+      'DELETE',
+      '/health/live',
+      'GET, HEAD',
+    ],
+  ] as const)('%s %s answers Allow: %s', async (
+    method,
+    url,
+    allow,
+  ) => {
+    const response = await ctx.app.inject({
+      method,
+      url,
+    });
+
+    expect(response.statusCode).toBe(405);
+    expect(response.headers.allow).toBe(allow);
+    expect(response.json()).toMatchObject({ code: 'method_not_allowed' });
+  });
+
+  it('an unknown path is still a 404 route_not_found, without Allow', async () => {
+    const response = await ctx.app.inject({
+      method: 'PUT',
+      url: '/v1/refunds/1',
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.headers.allow).toBeUndefined();
+    expect(response.json()).toMatchObject({ code: 'route_not_found' });
+  });
+});
+
 describe('operational routes', () => {
   it('GET /health/live answers 200', async () => {
     const response = await get(

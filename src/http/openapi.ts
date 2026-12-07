@@ -602,7 +602,7 @@ export function buildOpenApiDocument(): OpenApiDocument {
       title: 'reserve-capture-ledger',
       version: '1.0.0',
       summary: 'Reserve, capture and release credits against an append-only ledger',
-      description: `Idempotent per-request billing. Amounts are integer minor units of one unit of credit, with no currency, and there is no authentication ([ADR 0004](${ADR_URL})). Every error is a problem details document (RFC 9457).`,
+      description: `Idempotent per-request billing. Amounts are integer minor units of one unit of credit, with no currency, and there is no authentication ([ADR 0004](${ADR_URL})). Every error is a problem details document (RFC 9457). A path below called with a method it does not list answers \`405\` \`method_not_allowed\`, a problem details document, with an \`Allow\` header naming the methods the path supports (\`HEAD\` included wherever \`GET\` is). OpenAPI has no operation to attach that response to, so it is stated here; an unknown path answers \`404\` \`route_not_found\`.`,
       license: {
         name: 'MIT',
         identifier: 'MIT',

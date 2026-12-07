@@ -233,6 +233,7 @@ Every error is a problem details document (RFC 9457), `Content-Type: application
 | 402 | `insufficient_funds` | The available balance does not cover the reservation |
 | 404 | `account_not_found`, `reservation_not_found` | Unknown id |
 | 404 | `route_not_found` | No such route (the routes before `/v1` included) |
+| 405 | `method_not_allowed` | A known path called with a method it does not support; with `Allow` listing the methods it does |
 | 406 | `not_acceptable` | An `Accept` header that admits no JSON |
 | 409 | `invalid_transition` | The reservation is already captured, released or expired |
 | 409 | `reservation_expired` | Capture after the expiry time |

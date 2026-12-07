@@ -11,6 +11,7 @@ import blockMultiline from './eslint-rules/block-multiline.mjs';
 import jsdocTagSpacing from './eslint-rules/jsdoc-tag-spacing.mjs';
 import multilineIfCondition from './eslint-rules/multiline-if-condition.mjs';
 import onePerLine from './eslint-rules/one-per-line.mjs';
+import todoWithIssue from './eslint-rules/todo-with-issue.mjs';
 
 const MAX_COGNITIVE_COMPLEXITY = 15;
 const MAX_NESTING_DEPTH = 3;
@@ -18,12 +19,25 @@ const MAX_PARAMETERS = 4;
 const MAX_LINE_LENGTH = 120;
 const DUPLICATE_STRING_THRESHOLD = 3;
 
+/**
+ * The body of a method that is neither `private`, `protected` nor `#private`, which is the node
+ * `jsdoc/require-jsdoc` checks for a method: only these need a doc comment.
+ */
+const PUBLIC_METHOD = [
+  'MethodDefinition',
+  ':not([accessibility="private"])',
+  ':not([accessibility="protected"])',
+  ':not([key.type="PrivateIdentifier"])',
+  ' > FunctionExpression',
+].join('');
+
 const local = {
   rules: {
     'block-multiline': blockMultiline,
     'jsdoc-tag-spacing': jsdocTagSpacing,
     'multiline-if-condition': multilineIfCondition,
     'one-per-line': onePerLine,
+    'todo-with-issue': todoWithIssue,
   },
 };
 
@@ -39,6 +53,10 @@ const sonarRules = {
   'sonarjs/no-commented-code': 'error',
   'sonarjs/no-inconsistent-returns': 'error',
   'sonarjs/no-variable-usage-before-declaration': 'error',
+  // On in `recommended`, off here: they reject a to-do marker even when it names its issue, which
+  // the conventions require. `local/todo-with-issue` enforces that form instead.
+  'sonarjs/todo-tag': 'off',
+  'sonarjs/fixme-tag': 'off',
 };
 
 const readabilityRules = {
@@ -65,6 +83,7 @@ const readabilityRules = {
   'local/block-multiline': 'error',
   'local/multiline-if-condition': 'error',
   'local/one-per-line': 'error',
+  'local/todo-with-issue': 'error',
 };
 
 const layoutRules = {
@@ -116,6 +135,7 @@ const documentationRules = {
   ...jsdoc.configs['flat/recommended-typescript-error'].rules,
   // Every exported symbol carries a doc comment (TSDoc). The fixer is off: it
   // inserts an empty block, which satisfies the rule and documents nothing.
+  // Private and protected methods need none; a constructor with parameters still does.
   'jsdoc/require-jsdoc': [
     'error',
     {
@@ -125,17 +145,22 @@ const documentationRules = {
         ArrowFunctionExpression: true,
         ClassDeclaration: true,
         FunctionDeclaration: true,
-        MethodDefinition: true,
       },
       contexts: [
+        PUBLIC_METHOD,
         'TSInterfaceDeclaration',
         'TSTypeAliasDeclaration',
         'TSEnumDeclaration',
         'ExportNamedDeclaration > VariableDeclaration',
       ],
-      checkConstructors: false,
+      checkConstructors: true,
     },
   ],
+  // The summary is one complete sentence, and so are the descriptions of the tags.
+  'jsdoc/require-description': ['error', { descriptionStyle: 'body' }],
+  'jsdoc/require-description-complete-sentence': 'error',
+  // A summary made only of the words of the name (`The user id.` on `userId`) says nothing.
+  'jsdoc/informative-docs': 'error',
   // @param / @returns only when they add something the type does not say.
   'jsdoc/require-param': 'off',
   'jsdoc/require-returns': 'off',
@@ -151,7 +176,7 @@ const documentationRules = {
     'error',
     {
       linesBetween: 1,
-      tagSequence: ['remarks', 'typeParam', 'param', 'returns', 'throws', 'example', 'see'].map((tag) => ({ tags: [tag] })),
+      tagSequence: ['remarks', 'typeParam', 'param', 'returns', 'throws', 'example', 'see', 'deprecated'].map((tag) => ({ tags: [tag] })),
     },
   ],
   // TSDoc writes `@throws {@link InsufficientFunds} when ...`, which this rule does not read as a type.
@@ -196,7 +221,9 @@ export default tseslint.config(
     files: ['**/*.{js,mjs}'],
     extends: [js.configs.recommended],
     languageOptions: { globals: { ...globals.nodeBuiltin } },
+    plugins: { local },
     rules: {
+      'local/todo-with-issue': 'error',
       'no-var': 'error',
       'prefer-const': 'error',
       eqeqeq: ['error', 'always', { null: 'ignore' }],

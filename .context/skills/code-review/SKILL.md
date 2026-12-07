@@ -17,7 +17,7 @@ scaffoldVersion: "2.0.0"
 2. Read the diff by layer, domain first. For each change to money or state, check the list in
    [agents/code-reviewer.md](../../agents/code-reviewer.md): `Money`, `idempotent()`, lock order,
    ledger entry, error mapping, check-then-act, layer imports, migrations.
-3. Check the docs moved with the code: TSDoc on new exports (lint enforces presence, not accuracy),
+3. Check the docs moved with the code: doc comments on new exports (lint enforces presence and form, not accuracy),
    README endpoints and error table, `.context/docs/` when a rule or a decision changed.
 4. Ask for the missing test rather than describing the bug: the reviewer's best evidence is a test
    that fails on the current code.

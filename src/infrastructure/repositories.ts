@@ -29,7 +29,11 @@ function toAccount(row: AccountRow): Account {
 
 /** Accounts over the `accounts` table. `lock` is `SELECT ... FOR UPDATE`. */
 export class PgAccountRepository implements AccountRepository {
-  /** @param db - The pool, or the client of the current transaction. */
+  /**
+   * Binds the repository to a connection, so its queries join that transaction.
+   *
+   * @param db - The pool, or the client of the current transaction.
+   */
   constructor(private readonly db: Queryable) {}
 
   /** {@inheritDoc AccountRepository.find} */
@@ -102,7 +106,11 @@ function toReservation(row: ReservationRow): Reservation {
 
 /** Reservations over the `reservations` table; the database refuses any change to a final one. */
 export class PgReservationRepository implements ReservationRepository {
-  /** @param db - The pool, or the client of the current transaction. */
+  /**
+   * Binds the repository to a connection, so its queries join that transaction.
+   *
+   * @param db - The pool, or the client of the current transaction.
+   */
   constructor(private readonly db: Queryable) {}
 
   /** {@inheritDoc ReservationRepository.find} */
@@ -186,7 +194,11 @@ interface LedgerEntryRow {
 
 /** The ledger over the append-only `ledger_entries` table. */
 export class PgLedgerRepository implements LedgerRepository {
-  /** @param db - The pool, or the client of the current transaction. */
+  /**
+   * Binds the repository to a connection, so its queries join that transaction.
+   *
+   * @param db - The pool, or the client of the current transaction.
+   */
   constructor(private readonly db: Queryable) {}
 
   /** {@inheritDoc LedgerRepository.append} */
@@ -243,6 +255,8 @@ function isLockTimeout(error: unknown): boolean {
  */
 export class PgIdempotencyRepository implements IdempotencyRepository {
   /**
+   * Binds the repository to a connection, so its claims join that transaction.
+   *
    * @param db - The pool, or the client of the current transaction.
    * @param claimTimeoutMs - The longest a claim waits for another transaction holding the same key.
    */

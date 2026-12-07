@@ -32,7 +32,7 @@ const reference = (
   name: string,
 ): Json => ({ $ref: `${prefix}${name}` });
 
-/** A generated JSON Schema without the keys that only a standalone document carries. */
+/** Removes from a generated JSON Schema the keys that only a standalone document carries. */
 function embedded(schema: Json): Json {
   const copy = { ...schema };
 
@@ -42,7 +42,7 @@ function embedded(schema: Json): Json {
   return copy;
 }
 
-/** The JSON Schema of a zod schema, to embed in the document. */
+/** Converts a zod schema to the JSON Schema embedded in the document. */
 const jsonSchema = (schema: z.ZodType): Json => embedded(z.toJSONSchema(schema));
 
 /** The schemas the document names, by component name. */
@@ -56,7 +56,7 @@ const COMPONENTS: Readonly<Record<string, z.ZodType>> = {
   Problem: problemResource,
 };
 
-/** The named schemas as OpenAPI components that reference one another. */
+/** Builds the named schemas as OpenAPI components that reference one another. */
 function componentSchemas(): Json {
   const registry = z.registry<{ id: string }>();
 

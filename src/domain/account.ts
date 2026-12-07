@@ -43,7 +43,7 @@ export class Account {
   /**
    * Rebuilds an account from stored state.
    *
-   * @throws {@link RangeError} when the state holds more than its balance, which only corrupted data can do.
+   * @throws {@link RangeError} When the state holds more than its balance, which only corrupted data can do.
    */
   static restore(state: AccountState): Account {
     if (state.held.isGreaterThan(state.balance)) {
@@ -80,7 +80,7 @@ export class Account {
   /**
    * Sets aside part of the available balance for a reservation.
    *
-   * @throws {@link InsufficientFunds} when `amount` is more than what is available.
+   * @throws {@link InsufficientFunds} When `amount` is more than what is available.
    */
   hold(amount: Money): void {
     if (amount.isGreaterThan(this.available)) {
@@ -105,7 +105,7 @@ export class Account {
    * @param held - The whole amount the reservation was holding.
    * @param captured - The part of it to debit.
    *
-   * @throws {@link RangeError} when `captured` exceeds `held`; the reservation checks this first.
+   * @throws {@link RangeError} When `captured` exceeds `held`; the reservation checks this first.
    */
   settleHold(
     held: Money,

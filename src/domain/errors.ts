@@ -21,6 +21,8 @@ export abstract class LedgerError extends Error {
   abstract readonly code: string;
 
   /**
+   * Sets the message a client reads and the details it can act on.
+   *
    * @param message - Human-readable explanation, safe to show to a client.
    * @param details - Structured values a client can act on without parsing the message.
    */
@@ -47,6 +49,8 @@ export class InvalidAmount extends LedgerError {
   readonly code = 'invalid_amount';
 
   /**
+   * Builds the failure for an amount that breaks one of the rules of `Money`.
+   *
    * @param value - The rejected value.
    * @param reason - Which rule it broke.
    */
@@ -65,7 +69,11 @@ export class InvalidAmount extends LedgerError {
 export class AccountNotFound extends LedgerError {
   readonly code = 'account_not_found';
 
-  /** @param accountId - The id that was looked up. */
+  /**
+   * Builds the failure for an account id that matches no account.
+   *
+   * @param accountId - The id that was looked up.
+   */
   constructor(accountId: string) {
     super(
       `account ${accountId} does not exist`,
@@ -78,7 +86,11 @@ export class AccountNotFound extends LedgerError {
 export class ReservationNotFound extends LedgerError {
   readonly code = 'reservation_not_found';
 
-  /** @param reservationId - The id that was looked up. */
+  /**
+   * Builds the failure for a reservation id that matches no reservation.
+   *
+   * @param reservationId - The id that was looked up.
+   */
   constructor(reservationId: string) {
     super(
       `reservation ${reservationId} does not exist`,
@@ -92,6 +104,8 @@ export class InsufficientFunds extends LedgerError {
   readonly code = 'insufficient_funds';
 
   /**
+   * Builds the failure for a hold larger than what the account has available.
+   *
    * @param accountId - The account that was asked to hold.
    * @param requested - The amount asked for.
    * @param available - The amount that was available at that moment.
@@ -117,6 +131,8 @@ export class InvalidTransition extends LedgerError {
   readonly code = 'invalid_transition';
 
   /**
+   * Builds the failure for a move out of a terminal status.
+   *
    * @param reservationId - The reservation asked to move.
    * @param from - Its current status.
    * @param to - The status it was asked to move to.
@@ -142,6 +158,8 @@ export class ReservationExpired extends LedgerError {
   readonly code = 'reservation_expired';
 
   /**
+   * Builds the failure for a capture that came after the expiry time.
+   *
    * @param reservationId - The reservation that was captured too late.
    * @param expiresAt - When it expired.
    */
@@ -164,6 +182,8 @@ export class CaptureExceedsReservation extends LedgerError {
   readonly code = 'capture_exceeds_reservation';
 
   /**
+   * Builds the failure for a capture larger than the amount held.
+   *
    * @param reservationId - The reservation being captured.
    * @param requested - The amount asked for.
    * @param reserved - The amount the reservation holds.

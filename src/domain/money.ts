@@ -18,7 +18,7 @@ export class Money {
   /**
    * Creates an amount of `units` minor units.
    *
-   * @throws {@link InvalidAmount} when `units` is negative, fractional or beyond the safe integer range.
+   * @throws {@link InvalidAmount} When `units` is negative, fractional or beyond the safe integer range.
    */
   static of(units: number): Money {
     if (!Number.isSafeInteger(units)) {
@@ -41,7 +41,7 @@ export class Money {
   /**
    * Creates an amount that must be strictly positive, as every operation requires.
    *
-   * @throws {@link InvalidAmount} when `units` is zero, or invalid for {@link Money.of}.
+   * @throws {@link InvalidAmount} When `units` is zero, or invalid for {@link Money.of}.
    */
   static positive(units: number): Money {
     const money = Money.of(units);
@@ -59,7 +59,7 @@ export class Money {
   /**
    * Returns the sum of both amounts.
    *
-   * @throws {@link InvalidAmount} when the sum would leave the safe integer range.
+   * @throws {@link InvalidAmount} When the sum would leave the safe integer range.
    */
   plus(other: Money): Money {
     return Money.of(this.units + other.units);
@@ -68,7 +68,7 @@ export class Money {
   /**
    * Returns this amount minus `other`.
    *
-   * @throws {@link InvalidAmount} when the result would be negative.
+   * @throws {@link InvalidAmount} When the result would be negative.
    */
   minus(other: Money): Money {
     if (other.units > this.units) {
@@ -91,7 +91,7 @@ export class Money {
     return this.units > other.units;
   }
 
-  /** Compares by value. */
+  /** Tells whether both amounts hold the same number of minor units. */
   equals(other: Money): boolean {
     return this.units === other.units;
   }

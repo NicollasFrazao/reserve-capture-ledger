@@ -173,7 +173,7 @@ function isProblemCode(code: string): code is ProblemCode {
   );
 }
 
-/** The `type` URI of a problem code: `/problems/<code in kebab-case>`. */
+/** Returns the `type` URI of a problem code: `/problems/<code in kebab-case>`. */
 export function problemType(code: string): string {
   return `/problems/${code.replaceAll(
     '_',
@@ -181,7 +181,7 @@ export function problemType(code: string): string {
   )}`;
 }
 
-/** The status a problem code is answered with; a 500 for a code the catalog does not know. */
+/** Returns the status a problem code is answered with; a 500 for a code the catalog does not know. */
 export function statusOf(code: string): number {
   return isProblemCode(code) ? PROBLEMS[code].status : HttpStatus.internalError;
 }

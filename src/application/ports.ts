@@ -52,7 +52,7 @@ export interface IdempotencyRepository {
    * wait for it to finish, which is what serializes duplicate requests. The
    * wait is bounded: past it, the call rejects with `RequestInFlight`.
    *
-   * @throws {@link RequestInFlight} when the transaction holding the key does not finish in time.
+   * @throws {@link RequestInFlight} When the transaction holding the key does not finish in time.
    */
   claim(key: string, operation: string, fingerprint: string): Promise<boolean>;
   /** Reads a key; null when it was never claimed. */

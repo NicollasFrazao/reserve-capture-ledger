@@ -15,7 +15,7 @@ scaffoldVersion: "2.0.0"
 
 - The gate is green: `lint`, `typecheck`, `check:architecture`, `check:unused`, `test:coverage`,
   `check:context`. The PR's Verification section states results ("137/137 tests"), not "tested".
-- No new `eslint-disable` without a same-line reason; no new `TODO`.
+- No new `eslint-disable` without a same-line reason; no `TODO` or `FIXME` without its issue (`TODO(#N): ...`).
 
 ## Where bugs hide in this code
 
@@ -32,6 +32,10 @@ scaffoldVersion: "2.0.0"
 7. **Check-then-act.** Reading a row, deciding, then writing without a lock or a constraint.
 8. **Domain importing anything** (dependency-cruiser fails), or the application importing `pg`.
 9. **An edited migration.** Applied migrations are immutable; a change is a new file.
+10. **Doc comments that repeat the signature.** The summary says what the code does for the caller,
+    starting with a verb in the third person, and does not restate the name; parameter and return
+    tags only add what the type does not say. The lint catches a summary made only of the name's
+    words, not one that paraphrases it. A `@deprecated` without its replacement.
 
 ## Tests to ask for
 

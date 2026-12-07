@@ -48,7 +48,7 @@ export const accountParams = z.object({ id: accountId }).strict();
 /** Path parameters of `/v1/reservations/{id}`. */
 export const reservationParams = z.object({ id: reservationId }).strict();
 
-/** `POST /v1/accounts/{id}/credits`. */
+/** Body of `POST /v1/accounts/{id}/credits`: the amount to add to the account. */
 export const creditRequest = z
   .object({ amount })
   .strict()
@@ -56,7 +56,7 @@ export const creditRequest = z
     description: 'A top-up of the account',
   });
 
-/** `POST /v1/reservations`. */
+/** Body of `POST /v1/reservations`: the account, the amount to hold and its lifetime. */
 export const reserveRequest = z
   .object({
     account_id: accountId,
@@ -76,7 +76,7 @@ export const reserveRequest = z
     description: 'A hold on part of the available balance',
   });
 
-/** `PATCH /v1/reservations/{id}` (JSON Merge Patch): capture or release. */
+/** Body of `PATCH /v1/reservations/{id}` (JSON Merge Patch): a capture or a release. */
 export const reservationPatch = z
   .discriminatedUnion(
     'status',

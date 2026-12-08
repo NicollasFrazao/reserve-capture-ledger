@@ -49,7 +49,7 @@
     "globals": "17.15.0",
     "husky": "9.1.7",
     "knip": "6.44.1",
-    "lint-staged": "17.6.0",
+    "lint-staged": "17.6.3",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0",

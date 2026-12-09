@@ -31,7 +31,8 @@ concurrency rather than on features.
 
 ## Stack
 
-Node.js 22, TypeScript 5.9 (strict), Fastify 5, zod 4, `pg` 8 (no ORM), PostgreSQL 16, Vitest 4.
+Node.js 22, TypeScript 5.9 (strict), Fastify 5, zod 4, `pg` 8 with plain SQL and no ORM
+([ADR 0005](adr/0005-postgresql-through-pg-and-plain-sql.md)), PostgreSQL 16, Vitest 4.
 
 ## Interfaces
 

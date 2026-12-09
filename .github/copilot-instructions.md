@@ -40,7 +40,7 @@ Three more readings, each with the moment it applies:
 | [Security](/.context/docs/security.md) | Threat model, what is out of scope, how to report a vulnerability |
 | [Tooling](/.context/docs/tooling.md) | Every npm script, hook and CI job, and what each one catches |
 | [Technical debt](/.context/docs/tech-debt.md) | Known gaps, with the reason they are still open |
-| [Decision records](/.context/docs/adr/README.md) | Why the row lock, why idempotency in the same transaction, why numbers, why capture and release are a `PATCH`; the template for a new record |
+| [Decision records](/.context/docs/adr/README.md) | Why the row lock, why idempotency in the same transaction, why numbers, why capture and release are a `PATCH`, why plain SQL without an ORM; the template for a new record |
 
 ## Agents and skills
 
